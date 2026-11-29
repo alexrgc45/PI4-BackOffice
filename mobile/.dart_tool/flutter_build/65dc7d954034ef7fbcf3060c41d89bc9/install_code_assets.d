@@ -1,0 +1,1 @@
+ C:\\UNIVERSIDADE\\ABD\\PI4-BackOffice\\mobile\\.dart_tool\\flutter_build\\65dc7d954034ef7fbcf3060c41d89bc9\\native_assets.json: 
