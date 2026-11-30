@@ -11,7 +11,6 @@ urlpatterns = [
     path("trabalhos/criar/", views.create_work, name="create_work"),
     path("trabalhos/<int:pk>/", views.work_detail, name="work_detail"),
     path("trabalhos/", views.work_list, name="work_list"),
-    path("trabalhos/criar/", views.work_create, name="work_create"),
     path("rececao-trabalhos/", views.reception_work_list, name="reception_work_list"),
     path("historico/", views.work_history, name="history"),
     path("clientes/criar/", views.client_create, name="client_create"),
