@@ -317,6 +317,44 @@ class Utilizador(models.Model):
         db_table = 'utilizador'
 
 
+class UtilizadorPendenteView(models.Model):
+    email = models.CharField(max_length=255)
+    nome = models.CharField(max_length=255)
+    perfil = models.CharField(max_length=50)
+    criado_em = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "core_vw_utilizadores_pendentes"
+
+
+class TrabalhoDetalheView(models.Model):
+    encomenda = models.BigIntegerField(db_column="encomenda_id")
+    cliente_id = models.BigIntegerField()
+    cliente_utilizador_id = models.BigIntegerField(null=True)
+    cliente_nome = models.CharField(max_length=255)
+    paciente_nome = models.CharField(max_length=255)
+    paciente_idade = models.IntegerField(null=True)
+    paciente_sexo = models.CharField(max_length=20, null=True)
+    tipo_trabalho_id = models.BigIntegerField()
+    tipo_trabalho_nome = models.CharField(max_length=150)
+    natureza = models.CharField(max_length=100)
+    estado = models.CharField(max_length=50)
+    justificacao_standby = models.TextField(null=True)
+    cor = models.CharField(max_length=50, null=True)
+    data_limite = models.DateField(null=True)
+    data_proxima_consulta = models.DateField(null=True)
+    data_finalizacao = models.DateTimeField(null=True)
+    observacoes = models.TextField(null=True)
+    criado_em = models.DateTimeField()
+    atualizado_em = models.DateTimeField()
+    materiais = models.JSONField()
+
+    class Meta:
+        managed = False
+        db_table = "core_vw_trabalhos_detalhe"
+
+
 class PermissaoColaborador(models.Model):
     class Codigo(models.TextChoices):
         RECECAO_TRABALHOS = "rececao_trabalhos", "Receção de trabalhos"

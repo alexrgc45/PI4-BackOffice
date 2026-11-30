@@ -19,10 +19,12 @@ from core.models import (
     PermissaoColaborador,
     TemplateEtapa,
     Trabalho,
+    TrabalhoDetalheView,
     TrabalhoDente,
     TrabalhoMaterial,
     TipoTrabalho,
     Utilizador,
+    UtilizadorPendenteView,
 )
 
 from .roles import get_user_permissions, get_user_role
@@ -476,6 +478,13 @@ class UtilizadorPendenteSerializer(serializers.ModelSerializer):
         return "Colaborador"
 
 
+class UtilizadorPendenteViewSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = UtilizadorPendenteView
+        fields = ("id", "email", "nome", "perfil", "criado_em")
+        read_only_fields = fields
+
+
 class NotificacaoSerializer(serializers.ModelSerializer):
     class Meta:
         model = Notificacao
@@ -572,6 +581,42 @@ class TrabalhoSerializer(serializers.ModelSerializer):
             item.material.nome
             for item in trabalho.trabalhomaterial_set.all()
         ]
+
+    def get_estado(self, trabalho):
+        return {
+            "pendente": "Por Iniciar",
+            "em_progresso": "Em Processamento",
+            "standby": "Em Espera",
+            "concluido": "Concluído",
+            "cancelado": "Cancelado",
+        }.get(trabalho.estado, trabalho.estado)
+
+
+class TrabalhoDetalheViewSerializer(serializers.ModelSerializer):
+    encomenda = serializers.IntegerField(read_only=True)
+    estado = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TrabalhoDetalheView
+        fields = (
+            "id",
+            "encomenda",
+            "cliente_nome",
+            "paciente_nome",
+            "paciente_idade",
+            "paciente_sexo",
+            "tipo_trabalho_nome",
+            "natureza",
+            "cor",
+            "observacoes",
+            "materiais",
+            "estado",
+            "data_limite",
+            "data_proxima_consulta",
+            "data_finalizacao",
+            "criado_em",
+        )
+        read_only_fields = fields
 
     def get_estado(self, trabalho):
         return {

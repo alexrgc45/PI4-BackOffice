@@ -3,7 +3,7 @@ import uuid
 
 from django.contrib.auth.hashers import make_password
 from django.core.files.storage import default_storage
-from django.db import DatabaseError, IntegrityError, transaction
+from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.db.models import F, Max, Q
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
@@ -34,8 +34,10 @@ from core.models import (
     TentativaLogin,
     Trabalho,
     TrabalhoDente,
+    TrabalhoDetalheView,
     TipoTrabalho,
     Utilizador,
+    UtilizadorPendenteView,
 )
 
 from .permissions import (
@@ -63,9 +65,11 @@ from .serializers import (
     PermissaoColaboradorSerializer,
     TokenObtainSerializer,
     TrabalhoSerializer,
+    TrabalhoDetalheViewSerializer,
     TrabalhoCreateSerializer,
     NotificacaoSerializer,
     UtilizadorPendenteSerializer,
+    UtilizadorPendenteViewSerializer,
     TemplateEtapaCreateSerializer,
     TemplateEtapaSerializer,
     TipoTrabalhoSerializer,
@@ -187,7 +191,15 @@ class UtilizadorPendenteListView(generics.ListAPIView):
     serializer_class = UtilizadorPendenteSerializer
     permission_classes = (IsAdministrator,)
 
+    def get_serializer_class(self):
+        if connection.vendor == "postgresql":
+            return UtilizadorPendenteViewSerializer
+        return super().get_serializer_class()
+
     def get_queryset(self):
+        if connection.vendor == "postgresql":
+            return UtilizadorPendenteView.objects.order_by("criado_em", "pk")
+
         return (
             Utilizador.objects.filter(ativo=False)
             .filter(
@@ -239,12 +251,22 @@ class UtilizadorPendenteApproveView(APIView):
 
     def post(self, request, pk):
         with transaction.atomic():
-            user, profile = get_pending_user(pk)
-            profile.ativo = True
-            profile.save(update_fields=("ativo",))
-            user.ativo = True
-            user.atualizado_em = timezone.now()
-            user.save(update_fields=("ativo", "atualizado_em"))
+            if connection.vendor == "postgresql":
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT core_aprovar_utilizador_pendente(%s)",
+                        [pk],
+                    )
+                    approved = cursor.fetchone()[0]
+                if not approved:
+                    raise NotFound("A conta não está pendente de aprovação.")
+            else:
+                user, profile = get_pending_user(pk)
+                profile.ativo = True
+                profile.save(update_fields=("ativo",))
+                user.ativo = True
+                user.atualizado_em = timezone.now()
+                user.save(update_fields=("ativo", "atualizado_em"))
 
         return Response({"detail": "Conta aprovada com sucesso."})
 
@@ -255,19 +277,29 @@ class UtilizadorPendenteRejectView(APIView):
     def delete(self, request, pk):
         try:
             with transaction.atomic():
-                user, profile = get_pending_user(pk)
-                RegistoUtilizador.objects.filter(utilizador=user).delete()
-                TentativaLogin.objects.filter(utilizador=user).update(utilizador=None)
-                Auditoria.objects.filter(utilizador=user).update(utilizador=None)
-                Convite.objects.filter(utilizador_criado=user).update(
-                    utilizador_criado=None
-                )
-                if isinstance(profile, Colaborador):
-                    PermissaoColaborador.objects.filter(
-                        colaborador=profile
-                    ).delete()
-                profile.delete()
-                user.delete()
+                if connection.vendor == "postgresql":
+                    with connection.cursor() as cursor:
+                        cursor.execute(
+                            "SELECT core_rejeitar_utilizador_pendente(%s)",
+                            [pk],
+                        )
+                        rejected = cursor.fetchone()[0]
+                    if not rejected:
+                        raise NotFound("A conta não está pendente de aprovação.")
+                else:
+                    user, profile = get_pending_user(pk)
+                    RegistoUtilizador.objects.filter(utilizador=user).delete()
+                    TentativaLogin.objects.filter(utilizador=user).update(utilizador=None)
+                    Auditoria.objects.filter(utilizador=user).update(utilizador=None)
+                    Convite.objects.filter(utilizador_criado=user).update(
+                        utilizador_criado=None
+                    )
+                    if isinstance(profile, Colaborador):
+                        PermissaoColaborador.objects.filter(
+                            colaborador=profile
+                        ).delete()
+                    profile.delete()
+                    user.delete()
         except IntegrityError as exc:
             raise ValidationError(
                 "A conta tem dados associados e não pode ser eliminada com segurança."
@@ -291,14 +323,28 @@ class NotificacaoMarkReadView(APIView):
 
     def post(self, request, pk):
         with transaction.atomic():
-            notification = get_object_or_404(
-                Notificacao.objects.select_for_update(),
-                pk=pk,
-                utilizador_id=request.user.pk,
-            )
-            if notification.lida_em is None:
-                notification.lida_em = timezone.now()
-                notification.save(update_fields=("lida_em",))
+            if connection.vendor == "postgresql":
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT core_marcar_notificacao_lida(%s, %s)",
+                        [pk, request.user.pk],
+                    )
+                    marked = cursor.fetchone()[0]
+                if not marked:
+                    raise NotFound("Notificação não encontrada.")
+                notification = Notificacao.objects.get(
+                    pk=pk,
+                    utilizador_id=request.user.pk,
+                )
+            else:
+                notification = get_object_or_404(
+                    Notificacao.objects.select_for_update(),
+                    pk=pk,
+                    utilizador_id=request.user.pk,
+                )
+                if notification.lida_em is None:
+                    notification.lida_em = timezone.now()
+                    notification.save(update_fields=("lida_em",))
 
         return Response(NotificacaoSerializer(notification).data)
 
@@ -443,9 +489,28 @@ class TrabalhoViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = TrabalhoSerializer
     permission_classes = (HasLaboratoryProfile,)
 
+    def get_serializer_class(self):
+        if connection.vendor == "postgresql":
+            return TrabalhoDetalheViewSerializer
+        return super().get_serializer_class()
+
     def get_queryset(self):
         user = self.request.user
         role = get_user_role(user)
+        if connection.vendor == "postgresql":
+            queryset = TrabalhoDetalheView.objects.all()
+            if role == ADMINISTRATOR:
+                return queryset.order_by("-criado_em")
+            if role == COLLABORATOR:
+                return queryset.exclude(
+                    estado__in=COLLABORATOR_HIDDEN_WORK_STATES
+                ).order_by("-criado_em")
+            if role == CLIENT:
+                return queryset.filter(
+                    cliente_utilizador_id=user.pk
+                ).order_by("-criado_em")
+            return queryset.none()
+
         queryset = Trabalho.objects.select_related(
             "encomenda",
             "encomenda__cliente",
@@ -605,15 +670,29 @@ class TrabalhoExecucaoView(APIView):
         trabalho = get_object_or_404(staff_work_queryset(request.user), pk=pk)
         serializer = NotaExecucaoCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        now = timezone.now()
-        nota = Nota.objects.create(
-            trabalho=trabalho,
-            autor=request.user,
-            conteudo=serializer.validated_data["conteudo"],
-            visivel_cliente=False,
-            criada_em=now,
-            atualizada_em=now,
-        )
+        if connection.vendor == "postgresql":
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT core_criar_nota_interna(%s, %s, %s)",
+                        [
+                            trabalho.pk,
+                            request.user.pk,
+                            serializer.validated_data["conteudo"],
+                        ],
+                    )
+                    note_id = cursor.fetchone()[0]
+                nota = Nota.objects.get(pk=note_id)
+        else:
+            now = timezone.now()
+            nota = Nota.objects.create(
+                trabalho=trabalho,
+                autor=request.user,
+                conteudo=serializer.validated_data["conteudo"],
+                visivel_cliente=False,
+                criada_em=now,
+                atualizada_em=now,
+            )
         return Response(
             {
                 "id": nota.pk,
@@ -1102,6 +1181,54 @@ class TrabalhoCreateView(generics.CreateAPIView):
         if data.get("doctor_id"):
             get_object_or_404(Colaborador, pk=data["doctor_id"])
 
+        if connection.vendor == "postgresql":
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        """
+                        SELECT trabalho_id, encomenda_id, tipo_trabalho_id
+                        FROM core_criar_trabalho(
+                            %s, %s, %s, %s, %s, %s, %s, %s::text[], %s,
+                            %s, %s, %s, %s, %s, %s::integer[]
+                        )
+                        """,
+                        [
+                            cliente.pk,
+                            request.user.pk,
+                            data.get("patient_name", ""),
+                            data.get("patient_age"),
+                            data.get("patient_sex", "outro"),
+                            data.get("work_type", ""),
+                            data.get("nature", ""),
+                            data.get("materials", []),
+                            data.get("material", ""),
+                            data.get("shade", ""),
+                            data.get("notes", ""),
+                            data.get("deadline"),
+                            data.get("consultation_date"),
+                            data.get("priority", "Normal"),
+                            data.get("tooth_numbers", []),
+                        ],
+                    )
+                    work_id, order_id, work_type_id = cursor.fetchone()
+
+            return Response(
+                {
+                    "id": work_id,
+                    "encomenda_id": order_id,
+                    "tipo_trabalho_id": work_type_id,
+                    "estado": "Em Processamento",
+                    "warnings": (
+                        [
+                            "O médico responsável não foi guardado: a base atual não tem uma relação de médico com o trabalho."
+                        ]
+                        if data.get("doctor_id")
+                        else []
+                    ),
+                },
+                status=201,
+            )
+
         now = timezone.now()
         work_type_name = data.get("work_type", "").strip() or "Não especificado"
         with transaction.atomic():
@@ -1213,10 +1340,26 @@ class PermissaoColaboradorListCreateView(generics.ListCreateAPIView):
             Colaborador,
             pk=self.kwargs["colaborador_id"],
         )
-        serializer.save(
-            colaborador=colaborador,
-            concedida_por=self.request.user,
-        )
+        if connection.vendor == "postgresql":
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT core_conceder_permissao_colaborador(%s, %s, %s)",
+                        [
+                            colaborador.pk,
+                            serializer.validated_data["codigo"],
+                            self.request.user.pk,
+                        ],
+                    )
+                    permission_id = cursor.fetchone()[0]
+                serializer.instance = PermissaoColaborador.objects.get(
+                    pk=permission_id
+                )
+        else:
+            serializer.save(
+                colaborador=colaborador,
+                concedida_por=self.request.user,
+            )
 
 
 class PermissaoColaboradorDeleteView(generics.DestroyAPIView):
@@ -1228,6 +1371,19 @@ class PermissaoColaboradorDeleteView(generics.DestroyAPIView):
         return PermissaoColaborador.objects.filter(
             colaborador_id=self.kwargs["colaborador_id"]
         )
+
+    def perform_destroy(self, instance):
+        if connection.vendor == "postgresql":
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT core_revogar_permissao_colaborador(%s, %s)",
+                    [instance.colaborador_id, instance.codigo],
+                )
+                revoked = cursor.fetchone()[0]
+            if not revoked:
+                raise NotFound("A permissão já não existe.")
+        else:
+            instance.delete()
 
 
 class EncomendaRececaoListView(generics.ListAPIView):

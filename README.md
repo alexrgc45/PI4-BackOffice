@@ -31,6 +31,24 @@ python manage.py createsuperuser
 python manage.py runserver
 ```
 
+### Objetos SQL no PostgreSQL/Neon
+
+As consultas ORM continuam a funcionar nos dois motores. No Neon, o Django
+traduz as consultas ORM para SQL; para instalar também as vistas, triggers e
+funções PostgreSQL do projeto, configura `DATABASE_URL` para o Neon e executa:
+
+```bash
+python manage.py install_postgresql_objects
+```
+
+O comando é idempotente e só funciona com PostgreSQL. Instala vistas de leitura
+para utilizadores pendentes, trabalhos, receção e histórico de etapas; triggers
+para atualizar `atualizado_em`; e funções para criar trabalhos, aprovar/rejeitar
+utilizadores pendentes, gerir permissões, marcar notificações e criar notas
+internas. As operações correspondentes da API usam essas funções no PostgreSQL;
+com SQLite continuam a usar o ORM. Autenticação, validação, hashing de
+palavras-passe e armazenamento de ficheiros permanecem na aplicação.
+
 Para o Flutter Web local, permite a origem do servidor Flutter no `.env`:
 
 ```env
