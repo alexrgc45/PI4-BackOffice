@@ -47,16 +47,7 @@ String formatarDataHora(DateTime? data) {
   return '$dia/$mes/${local.year}, $hora:$minuto';
 }
 
-/// Texto e cor do estado de um trabalho, na versão SIMPLIFICADA do cliente.
-///
-/// Tal como no protótipo Figma, o cliente não vê as etapas internas do
-/// laboratório ("Por Iniciar", "Em Prova", "Em Espera"…):
-///   - Concluído / Entregue (ou finalizado) → mostra esse estado, a verde;
-///   - Cancelado / Rejeitado → mostra esse estado, a vermelho
-///     (não existe no Figma, mas não se pode dizer que está em processamento);
-///   - tudo o resto → "EM PROCESSAMENTO".
-/// O texto da API é normalizado (sem acentos, minúsculas), porque não
-/// sabemos se vem "em_processamento" ou "Em Processamento".
+
 class EstadoInfo {
   const EstadoInfo(this.texto, this.cor);
 

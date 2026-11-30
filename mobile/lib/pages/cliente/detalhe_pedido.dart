@@ -109,7 +109,7 @@ class _DetalhePedidoPageState extends State<DetalhePedidoPage> {
     );
   }
 
-  /// Topo da ficha (como no Figma): referência, tipo de trabalho,
+  
   /// paciente e etiqueta de estado.
   Widget _buildCabecalhoTrabalho(Trabalho trabalho) {
     return Container(

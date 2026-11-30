@@ -6,13 +6,6 @@ import '../services/cliente_api.dart';
 import '../theme/app_colors.dart';
 import 'cliente_widgets.dart';
 
-/// Ecrã "Notificações" do cliente.
-///
-/// - Lista as notificações (GET notificacoes/).
-/// - Tocar numa notificação por ler marca-a como lida
-///   (POST notificacoes/{id}/ler/).
-/// - "Marcar todas como lidas" faz o mesmo para todas as que faltam.
-/// - Se a notificação estiver associada a um trabalho, mostra "Abrir trabalho".
 class NotificacoesClientePage extends StatefulWidget {
   const NotificacoesClientePage({super.key, this.clienteApi});
 

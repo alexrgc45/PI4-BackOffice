@@ -111,7 +111,7 @@ class _OsMeusPedidosPageState extends State<OsMeusPedidosPage> {
             )
           // 4) Lista com dados
           else ...[
-            // Título da lista, como no Figma ("Pedidos da entidade").
+           
             const Text(
               'Pedidos da entidade',
               style: TextStyle(
