@@ -6,19 +6,38 @@ const receptionList = document.querySelector("#reception-list");
 const dashboardStatus = document.querySelector("#dashboard-status");
 const logoutButton = document.querySelector("#logout-button");
 
-const completedStates = new Set(["Concluído", "Entregue"]);
+const completedStates = new Set(["concluido", "entregue"]);
+const productionStates = new Set([
+    "por iniciar",
+    "em processamento",
+    "em prova",
+    "em progresso",
+    "em producao",
+]);
+const standbyStates = new Set(["em espera", "em standby"]);
+let dashboardRequestInProgress = false;
+
+function normalizeState(state) {
+    return String(state || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[_-]+/g, " ")
+        .trim()
+        .toLocaleLowerCase("pt-PT");
+}
 
 function dashboardStatusTone(state) {
-    if (state === "Em Processamento") {
+    const normalizedState = normalizeState(state);
+    if (normalizedState === "em processamento" || normalizedState === "em progresso") {
         return "dashboard-work-processing";
     }
-    if (state === "Em Prova") {
+    if (normalizedState === "em prova") {
         return "dashboard-work-proof";
     }
-    if (state === "Em Espera") {
+    if (standbyStates.has(normalizedState)) {
         return "dashboard-work-waiting";
     }
-    return completedStates.has(state)
+    return completedStates.has(normalizedState)
         ? "dashboard-work-complete"
         : "dashboard-work-default";
 }
@@ -41,7 +60,9 @@ function setMetric(id, value) {
 
 function renderWorks(works) {
     workRows.replaceChildren();
-    const activeWorks = works.filter((work) => !completedStates.has(work.estado));
+    const activeWorks = works.filter(
+        (work) => !completedStates.has(normalizeState(work.estado)),
+    );
     document.querySelector("#work-count").textContent =
         `${activeWorks.length} ${activeWorks.length === 1 ? "trabalho ativo" : "trabalhos ativos"}`;
     document.querySelector("#work-summary").textContent =
@@ -119,11 +140,17 @@ function renderReception(orders) {
 }
 
 async function loadDashboard() {
+    if (dashboardRequestInProgress || document.visibilityState === "hidden") {
+        return;
+    }
+
+    dashboardRequestInProgress = true;
+
     try {
         const [user, works, orders] = await Promise.all([
             apiRequest("/api/v1/auth/me/"),
-            apiRequest("/api/v1/trabalhos/"),
-            apiRequest("/api/v1/encomendas/rececao/"),
+            apiRequest("/api/v1/trabalhos/", { cache: "no-store" }),
+            apiRequest("/api/v1/encomendas/rececao/", { cache: "no-store" }),
         ]);
 
         if (user.perfil !== "administrador") {
@@ -134,10 +161,14 @@ async function loadDashboard() {
 
         document.querySelector("#sidebar-email").textContent = user.email;
         const production = works.filter((work) =>
-            ["Por Iniciar", "Em Processamento"].includes(work.estado),
+            productionStates.has(normalizeState(work.estado)),
         ).length;
-        const standby = works.filter((work) => work.estado === "Em Espera").length;
-        const completed = works.filter((work) => completedStates.has(work.estado)).length;
+        const standby = works.filter((work) =>
+            standbyStates.has(normalizeState(work.estado)),
+        ).length;
+        const completed = works.filter((work) =>
+            completedStates.has(normalizeState(work.estado)),
+        ).length;
 
         setMetric("metric-pending", orders.length);
         setMetric("metric-production", production);
@@ -145,13 +176,32 @@ async function loadDashboard() {
         setMetric("metric-completed", completed);
         renderWorks(works);
         renderReception(orders);
+        dashboardStatus.classList.remove("dashboard-status-error");
         dashboardStatus.textContent = "Dados atualizados a partir do sistema.";
     } catch (error) {
         dashboardStatus.textContent = error.message || "Não foi possível carregar os dados.";
         dashboardStatus.classList.add("dashboard-status-error");
+        setMetric("metric-pending", "—");
+        setMetric("metric-production", "—");
+        setMetric("metric-standby", "—");
+        setMetric("metric-completed", "—");
         workRows.replaceChildren();
         receptionList.replaceChildren();
+    } finally {
+        dashboardRequestInProgress = false;
     }
 }
+
+window.addEventListener("pageshow", loadDashboard);
+document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+        loadDashboard();
+    }
+});
+window.setInterval(() => {
+    if (document.visibilityState === "visible") {
+        loadDashboard();
+    }
+}, 30_000);
 
 loadDashboard();

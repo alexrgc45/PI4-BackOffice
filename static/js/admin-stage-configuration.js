@@ -1,15 +1,22 @@
 import { apiRequest, clearSession } from "./api.js";
-import { createCell } from "./admin-ui.js";
 
-const typeSelect = document.querySelector("#work-type-select");
+const svgNamespace = "http://www.w3.org/2000/svg";
+const workTypeList = document.querySelector("#work-type-list");
+const workTypeCount = document.querySelector("#work-type-count");
 const createForm = document.querySelector("#stage-create-form");
 const newStageName = document.querySelector("#new-stage-name");
 const addStageButton = document.querySelector("#add-stage-button");
+const addStageToggle = document.querySelector("#show-create-stage");
 const stageRows = document.querySelector("#stage-rows");
 const statusMessage = document.querySelector("#stage-status");
 const refreshButton = document.querySelector("#refresh-stages");
+const selectedTypeName = document.querySelector("#selected-type-name");
+const stageCount = document.querySelector("#stage-count");
+const requestTimeoutMs = 15000;
 let workTypes = [];
 let stages = [];
+let selectedWorkTypeId = null;
+const stagesByType = new Map();
 
 document.querySelector("#logout-button").addEventListener("click", () => {
     clearSession();
@@ -21,36 +28,131 @@ function setStatus(message, isError = false) {
     statusMessage.classList.toggle("dashboard-status-error", isError);
 }
 
+async function requestWithTimeout(path, options = {}) {
+    const controller = new AbortController();
+    let timeoutId;
+    const request = apiRequest(path, { ...options, signal: controller.signal });
+    const timeout = new Promise((resolve, reject) => {
+        timeoutId = window.setTimeout(() => {
+            reject(new Error("O servidor demorou demasiado tempo a responder. Tenta novamente."));
+            controller.abort();
+        }, requestTimeoutMs);
+    });
+    try {
+        return await Promise.race([request, timeout]);
+    } catch (error) {
+        if (error?.name === "AbortError") {
+            throw new Error("O servidor demorou demasiado tempo a responder. Tenta novamente.");
+        }
+        throw error;
+    } finally {
+        window.clearTimeout(timeoutId);
+    }
+}
+
+function renderWorkTypes() {
+    workTypeList.replaceChildren();
+    workTypeCount.textContent =
+        `${workTypes.length} ${workTypes.length === 1 ? "fluxo configurado" : "fluxos configurados"}`;
+
+    for (const workType of workTypes) {
+        const typeId = Number(workType.id);
+        const typeStages = stagesByType.get(typeId);
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "stage-type-option";
+        button.dataset.workTypeId = String(typeId);
+        button.setAttribute("aria-pressed", String(typeId === selectedWorkTypeId));
+        if (typeId === selectedWorkTypeId) {
+            button.classList.add("is-selected");
+        }
+
+        const icon = document.createElementNS(svgNamespace, "svg");
+        icon.setAttribute("class", "stage-type-icon");
+        icon.setAttribute("viewBox", "0 0 24 24");
+        icon.setAttribute("aria-hidden", "true");
+        icon.setAttribute("fill", "none");
+        icon.setAttribute("stroke", "currentColor");
+        icon.setAttribute("stroke-width", "1.6");
+        icon.setAttribute("stroke-linecap", "round");
+        icon.setAttribute("stroke-linejoin", "round");
+        const iconPath = document.createElementNS(svgNamespace, "path");
+        iconPath.setAttribute("d", "m12 3 9 4.5-9 4.5-9-4.5L12 3Zm-9 4.5v9l9 4.5m9-13.5v9l-9 4.5m0-9v9");
+        icon.append(iconPath);
+
+        const details = document.createElement("span");
+        details.className = "stage-type-details";
+        const name = document.createElement("span");
+        name.className = "stage-type-name";
+        name.textContent = workType.ativo ? workType.nome : `${workType.nome} (inativo)`;
+        const count = document.createElement("span");
+        count.className = "stage-type-stage-count";
+        count.textContent = typeStages
+            ? `${typeStages.length} ${typeStages.length === 1 ? "etapa" : "etapas"}`
+            : "Seleciona para ver etapas";
+        details.append(name, count);
+
+        const arrow = document.createElement("span");
+        arrow.className = "stage-type-arrow";
+        arrow.setAttribute("aria-hidden", "true");
+        arrow.textContent = "›";
+        button.append(icon, details, arrow);
+        workTypeList.append(button);
+    }
+
+    const selectedType = workTypes.find((type) => Number(type.id) === selectedWorkTypeId);
+    selectedTypeName.textContent = selectedType?.nome || "Sem tipos de trabalho";
+    addStageToggle.disabled = !selectedType;
+}
+
 function renderStages() {
     const orderedStages = [...stages].sort(
         (left, right) => left.ordem - right.ordem || left.id - right.id,
     );
-    document.querySelector("#stage-count").textContent =
+    stageCount.textContent =
         `${orderedStages.length} ${orderedStages.length === 1 ? "etapa" : "etapas"}`;
     stageRows.replaceChildren();
 
     if (orderedStages.length === 0) {
-        const row = document.createElement("tr");
-        const cell = createCell(
-            workTypes.length === 0
-                ? "Não existem tipos de trabalho configurados."
-                : "Este tipo de trabalho ainda não tem etapas.",
-            "table-placeholder",
-        );
-        cell.colSpan = 4;
-        row.append(cell);
-        stageRows.append(row);
+        const emptyState = document.createElement("p");
+        emptyState.className = "stage-empty-state";
+        emptyState.textContent = workTypes.length === 0
+            ? "Não existem tipos de trabalho configurados."
+            : "Este tipo de trabalho ainda não tem etapas.";
+        stageRows.append(emptyState);
         return;
     }
 
     orderedStages.forEach((stage, index) => {
-        const row = document.createElement("tr");
-        const orderCell = document.createElement("td");
-        const orderControls = document.createElement("div");
-        orderControls.className = "stage-order-controls";
-        const orderLabel = document.createElement("span");
-        orderLabel.className = "work-id";
-        orderLabel.textContent = String(stage.ordem);
+        const row = document.createElement("article");
+        row.className = "stage-card";
+        row.setAttribute("role", "listitem");
+
+        const number = document.createElement("span");
+        number.className = "stage-step-number";
+        number.textContent = String(index + 1).padStart(2, "0");
+        number.setAttribute("aria-hidden", "true");
+
+        const main = document.createElement("div");
+        main.className = "stage-card-main";
+        const nameInput = document.createElement("input");
+        nameInput.className = "stage-name-input";
+        nameInput.type = "text";
+        nameInput.maxLength = 150;
+        nameInput.value = stage.nome_etapa;
+        nameInput.dataset.stageName = String(stage.id);
+        nameInput.setAttribute("aria-label", `Nome da etapa ${index + 1}`);
+        const description = document.createElement("span");
+        description.className = "stage-card-description";
+        description.textContent = "Etapa do fluxo de produção";
+        main.append(nameInput, description);
+
+        const state = document.createElement("span");
+        state.className = `status-pill ${stage.ativa ? "status-active" : "status-inactive"}`;
+        state.textContent = stage.ativa ? "Ativa" : "Inativa";
+
+        const actions = document.createElement("div");
+        actions.className = "stage-action-group";
 
         const moveUpButton = document.createElement("button");
         moveUpButton.type = "button";
@@ -71,46 +173,24 @@ function renderStages() {
         moveDownButton.textContent = "↓";
         moveDownButton.disabled = index === orderedStages.length - 1;
         moveDownButton.setAttribute("aria-label", `Mover ${stage.nome_etapa} para baixo`);
-        orderControls.append(orderLabel, moveUpButton, moveDownButton);
-        orderCell.append(orderControls);
-
-        const nameCell = document.createElement("td");
-        const nameInput = document.createElement("input");
-        nameInput.className = "form-control stage-name-input";
-        nameInput.type = "text";
-        nameInput.maxLength = 150;
-        nameInput.value = stage.nome_etapa;
-        nameInput.dataset.stageName = String(stage.id);
-        nameInput.setAttribute("aria-label", `Nome da etapa ${stage.ordem}`);
-        nameCell.append(nameInput);
-
-        const stateCell = document.createElement("td");
-        const stateBadge = document.createElement("span");
-        stateBadge.className = `status-pill ${stage.ativa ? "status-complete" : "status-inactive"}`;
-        stateBadge.textContent = stage.ativa ? "Ativa" : "Inativa";
-        stateCell.append(stateBadge);
-
-        const actionsCell = document.createElement("td");
-        const actions = document.createElement("div");
-        actions.className = "stage-action-group";
 
         const saveButton = document.createElement("button");
         saveButton.type = "button";
-        saveButton.className = "permission-action";
+        saveButton.className = "permission-action stage-save-button";
         saveButton.dataset.stageId = String(stage.id);
         saveButton.dataset.action = "save";
-        saveButton.textContent = "Guardar nome";
+        saveButton.textContent = "Guardar";
         saveButton.disabled = true;
 
         const toggleButton = document.createElement("button");
         toggleButton.type = "button";
-        toggleButton.className = `permission-action${stage.ativa ? " granted" : ""}`;
+        toggleButton.className = `permission-action stage-toggle-button${stage.ativa ? " granted" : ""}`;
         toggleButton.dataset.stageId = String(stage.id);
         toggleButton.dataset.action = "toggle";
         toggleButton.textContent = stage.ativa ? "Desativar" : "Ativar";
-        actions.append(saveButton, toggleButton);
-        actionsCell.append(actions);
-        row.append(orderCell, nameCell, stateCell, actionsCell);
+
+        actions.append(moveUpButton, moveDownButton, saveButton, toggleButton);
+        row.append(number, main, state, actions);
         stageRows.append(row);
     });
 }
@@ -124,26 +204,41 @@ async function loadStages(typeId, successMessage = "") {
 
     setStatus("A carregar etapas…");
     try {
-        stages = await apiRequest(`/api/v1/tipos-trabalho/${typeId}/etapas/`);
-        renderStages();
-        setStatus(successMessage || `${stages.length} ${stages.length === 1 ? "etapa carregada." : "etapas carregadas."}`);
+        const loadedStages = await requestWithTimeout(`/api/v1/tipos-trabalho/${typeId}/etapas/`);
+        stagesByType.set(Number(typeId), loadedStages);
+        renderWorkTypes();
+        if (Number(typeId) === selectedWorkTypeId) {
+            stages = loadedStages;
+            renderStages();
+            setStatus(successMessage || `${stages.length} ${stages.length === 1 ? "etapa carregada." : "etapas carregadas."}`);
+        }
     } catch (error) {
-        stages = [];
-        renderStages();
-        setStatus(error.message || "Não foi possível carregar as etapas.", true);
+        if (Number(typeId) === selectedWorkTypeId) {
+            stages = [];
+            renderStages();
+            setStatus(error.message || "Não foi possível carregar as etapas.", true);
+        }
     }
 }
 
 async function loadConfiguration() {
     refreshButton.disabled = true;
-    typeSelect.disabled = true;
-    addStageButton.disabled = true;
+    addStageToggle.disabled = true;
+    workTypes = [];
+    stages = [];
+    selectedWorkTypeId = null;
+    stagesByType.clear();
+    workTypeList.replaceChildren();
+    stageRows.replaceChildren();
+    workTypeCount.textContent = "A carregar fluxos…";
+    selectedTypeName.textContent = "A carregar…";
+    stageCount.textContent = "— etapas";
     setStatus("A carregar configuração…");
 
     try {
         const [user, result] = await Promise.all([
-            apiRequest("/api/v1/auth/me/"),
-            apiRequest("/api/v1/tipos-trabalho/"),
+            requestWithTimeout("/api/v1/auth/me/"),
+            requestWithTimeout("/api/v1/tipos-trabalho/"),
         ]);
         if (user.perfil !== "administrador") {
             clearSession();
@@ -153,45 +248,51 @@ async function loadConfiguration() {
 
         document.querySelector("#sidebar-email").textContent = user.email;
         workTypes = result;
-        typeSelect.replaceChildren();
-
         if (workTypes.length === 0) {
-            const option = document.createElement("option");
-            option.value = "";
-            option.textContent = "Sem tipos de trabalho";
-            typeSelect.append(option);
-            stages = [];
+            selectedTypeName.textContent = "Sem tipos de trabalho";
+            renderWorkTypes();
             renderStages();
             setStatus("Ainda não existem tipos de trabalho configurados.");
             return;
         }
 
-        for (const workType of workTypes) {
-            const option = document.createElement("option");
-            option.value = String(workType.id);
-            option.textContent = workType.ativo ? workType.nome : `${workType.nome} (inativo)`;
-            typeSelect.append(option);
-        }
-        typeSelect.value = String(workTypes[0].id);
-        await loadStages(typeSelect.value);
+        selectedWorkTypeId = Number(workTypes[0].id);
+        renderWorkTypes();
+        stageCount.textContent = "A carregar…";
+        const loadingMessage = document.createElement("p");
+        loadingMessage.className = "stage-empty-state";
+        loadingMessage.textContent = "A carregar etapas…";
+        stageRows.replaceChildren(loadingMessage);
+        await loadStages(selectedWorkTypeId);
     } catch (error) {
         setStatus(error.message || "Não foi possível carregar a configuração.", true);
+        workTypeList.replaceChildren();
         stageRows.replaceChildren();
+        workTypeCount.textContent = "— fluxos";
+        selectedTypeName.textContent = "Não foi possível carregar";
+        stageCount.textContent = "— etapas";
     } finally {
         refreshButton.disabled = false;
-        typeSelect.disabled = workTypes.length === 0;
-        addStageButton.disabled = workTypes.length === 0;
+        addStageToggle.disabled = !Number.isSafeInteger(selectedWorkTypeId);
     }
 }
 
+addStageToggle.addEventListener("click", () => {
+    createForm.hidden = !createForm.hidden;
+    addStageToggle.setAttribute("aria-expanded", String(!createForm.hidden));
+    if (!createForm.hidden) {
+        newStageName.focus();
+    }
+});
+
 createForm.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const typeId = Number(typeSelect.value);
     const name = newStageName.value.trim();
-    if (!Number.isSafeInteger(typeId) || !name) {
-        setStatus("Seleciona um tipo de trabalho e indica o nome da etapa.", true);
+    if (!Number.isSafeInteger(selectedWorkTypeId) || !name) {
+        setStatus("Indica o nome da etapa.", true);
         return;
     }
+    const typeId = selectedWorkTypeId;
 
     addStageButton.disabled = true;
     setStatus("A adicionar etapa…");
@@ -201,6 +302,8 @@ createForm.addEventListener("submit", async (event) => {
             body: { nome_etapa: name },
         });
         newStageName.value = "";
+        createForm.hidden = true;
+        addStageToggle.setAttribute("aria-expanded", "false");
         await loadStages(typeId, "Etapa adicionada aos trabalhos em curso e ao modelo.");
     } catch (error) {
         setStatus(error.message || "Não foi possível adicionar a etapa.", true);
@@ -209,11 +312,34 @@ createForm.addEventListener("submit", async (event) => {
     }
 });
 
+workTypeList.addEventListener("click", (event) => {
+    if (!(event.target instanceof Element)) {
+        return;
+    }
+    const button = event.target.closest("button[data-work-type-id]");
+    if (!button) {
+        return;
+    }
+    selectedWorkTypeId = Number(button.dataset.workTypeId);
+    stages = stagesByType.get(selectedWorkTypeId) || [];
+    renderWorkTypes();
+    if (stagesByType.has(selectedWorkTypeId)) {
+        renderStages();
+    } else {
+        stageCount.textContent = "A carregar…";
+        const loadingMessage = document.createElement("p");
+        loadingMessage.className = "stage-empty-state";
+        loadingMessage.textContent = "A carregar etapas…";
+        stageRows.replaceChildren(loadingMessage);
+    }
+    void loadStages(selectedWorkTypeId);
+});
+
 stageRows.addEventListener("input", (event) => {
     if (!(event.target instanceof HTMLInputElement) || !event.target.matches("[data-stage-name]")) {
         return;
     }
-    const row = event.target.closest("tr");
+    const row = event.target.closest(".stage-card");
     const stage = stages.find((item) => String(item.id) === event.target.dataset.stageName);
     const saveButton = row.querySelector('button[data-action="save"]');
     const hasUnsavedName = stage && event.target.value.trim() !== stage.nome_etapa;
@@ -276,7 +402,8 @@ stageRows.addEventListener("click", async (event) => {
         return;
     }
 
-    for (const rowButton of button.closest("tr").querySelectorAll("button")) {
+    const row = button.closest(".stage-card");
+    for (const rowButton of row.querySelectorAll("button")) {
         rowButton.disabled = true;
     }
     setStatus("A atualizar etapa…");
@@ -285,10 +412,9 @@ stageRows.addEventListener("click", async (event) => {
             method: "PATCH",
             body: update,
         });
-        await loadStages(typeSelect.value, successMessage);
+        await loadStages(selectedWorkTypeId, successMessage);
     } catch (error) {
         setStatus(error.message || "Não foi possível atualizar a etapa.", true);
-        const row = button.closest("tr");
         const nameInput = row.querySelector("[data-stage-name]");
         const hasUnsavedName = nameInput.value.trim() !== stage.nome_etapa;
         for (const rowButton of row.querySelectorAll("button[data-action]")) {
@@ -302,7 +428,6 @@ stageRows.addEventListener("click", async (event) => {
     }
 });
 
-typeSelect.addEventListener("change", () => loadStages(typeSelect.value));
 refreshButton.addEventListener("click", loadConfiguration);
 
 loadConfiguration();

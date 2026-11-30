@@ -481,7 +481,7 @@ class TemplateEtapaListCreateView(generics.ListCreateAPIView):
                     template_etapa=template,
                     nome=template.nome_etapa,
                     ordem=template.ordem,
-                    estado="Por Iniciar",
+                    estado="pendente",
                     ativa=template.ativa,
                     criada_em=now,
                     atualizada_em=now,

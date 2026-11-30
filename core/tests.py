@@ -50,6 +50,8 @@ class DashboardTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Visão geral")
+        self.assertContains(response, 'class="nav-icon"')
+        self.assertNotContains(response, 'class="nav-mark"')
         self.assertContains(response, "/static/js/admin-dashboard.js")
 
     def test_admin_work_list_loads(self):
@@ -156,6 +158,8 @@ class DashboardTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Permissões")
         self.assertContains(response, "Receção de trabalhos")
+        self.assertNotContains(response, "Código:")
+        self.assertNotContains(response, "<code>rececao_trabalhos</code>")
         self.assertContains(response, "/static/js/admin-permissions.js")
 
     def test_admin_stage_configuration_page_loads(self):
@@ -163,6 +167,10 @@ class DashboardTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Configuração de etapas")
+        self.assertContains(response, "Gestão de etapas")
+        self.assertContains(response, 'id="work-type-list"')
+        self.assertContains(response, 'id="stage-rows"')
+        self.assertContains(response, 'id="show-create-stage"')
         self.assertContains(response, "/static/js/admin-stage-configuration.js")
 
     def test_admin_profile_page_loads(self):
@@ -1348,7 +1356,7 @@ class WorkAccessApiTests(TransactionTestCase):
             },
         )
         self.assertTrue(
-            all(stage.estado == "Por Iniciar" and stage.ativa for stage in stages)
+            all(stage.estado == "pendente" and stage.ativa for stage in stages)
         )
         self.assertFalse(
             EtapaTrabalho.objects.filter(

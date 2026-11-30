@@ -10,60 +10,69 @@
         <div>
             <p class="eyebrow">FLUXO DE PRODUÇÃO</p>
             <h1 id="page-title">Configuração de etapas</h1>
-            <p class="page-subtitle">Defina a sequência de etapas para cada tipo de trabalho.</p>
         </div>
-        <button class="btn btn-gold" id="refresh-stages" type="button">Atualizar lista</button>
+        <button class="btn btn-outline-gold stage-refresh-button" id="refresh-stages" type="button">
+            <span aria-hidden="true">↻</span>
+            Atualizar lista
+        </button>
     </div>
 
-    <section class="panel stage-configuration-panel" aria-labelledby="stage-list-heading">
-        <div class="panel-heading">
-            <div>
-                <p class="eyebrow">MODELOS DE PRODUÇÃO</p>
-                <h2 id="stage-list-heading">Etapas por tipo de trabalho</h2>
-            </div>
-            <span class="panel-count" id="stage-count">— etapas</span>
+    <div class="stage-workspace-heading">
+        <div>
+            <h2>Gestão de etapas</h2>
+            <p>Personalize o fluxo de produção para cada tipo de trabalho.</p>
         </div>
+    </div>
 
-        <form class="stage-create-form" id="stage-create-form">
-            <div class="work-filter-group">
-                <label for="work-type-select">Tipo de trabalho</label>
-                <select class="form-select" id="work-type-select" required>
-                    <option value="">A carregar tipos de trabalho…</option>
-                </select>
+    <div class="stage-workspace">
+        <aside class="panel stage-type-panel" aria-labelledby="stage-types-heading">
+            <div class="panel-heading stage-type-panel-heading">
+                <div>
+                    <h2 id="stage-types-heading">Tipos de trabalho</h2>
+                    <p class="panel-count" id="work-type-count">A carregar fluxos…</p>
+                </div>
             </div>
-            <div class="work-filter-group">
-                <label for="new-stage-name">Nova etapa</label>
-                <input class="form-control" id="new-stage-name" type="text"
-                       maxlength="150" required placeholder="Ex.: Modelação">
+            <nav class="stage-type-list" id="work-type-list" aria-label="Selecionar tipo de trabalho"></nav>
+        </aside>
+
+        <section class="panel stage-editor-panel" aria-labelledby="selected-type-name">
+            <div class="panel-heading stage-editor-heading">
+                <div>
+                    <h2 id="selected-type-name">A carregar…</h2>
+                    <p class="stage-editor-description">Use as setas para organizar as etapas do fluxo.</p>
+                </div>
+                <div class="stage-editor-actions">
+                    <span class="panel-count" id="stage-count">— etapas</span>
+                    <button class="btn btn-gold" id="show-create-stage" type="button"
+                            aria-controls="stage-create-form" aria-expanded="false" disabled>
+                        <span aria-hidden="true">+</span>
+                        Adicionar etapa
+                    </button>
+                </div>
             </div>
-            <button class="btn btn-gold" id="add-stage-button" type="submit">Adicionar etapa</button>
-        </form>
 
-        <p class="dashboard-status work-list-status" id="stage-status"
-           role="status" aria-live="polite">A carregar etapas…</p>
+            <form class="stage-create-form" id="stage-create-form" hidden>
+                <div class="work-filter-group">
+                    <label for="new-stage-name">Nome da nova etapa</label>
+                    <input class="form-control" id="new-stage-name" type="text"
+                           maxlength="150" required placeholder="Ex.: Modelação">
+                </div>
+                <button class="btn btn-gold" id="add-stage-button" type="submit">Adicionar</button>
+            </form>
 
-        <div class="table-responsive">
-            <table class="table work-table admin-work-table">
-                <thead>
-                    <tr>
-                        <th scope="col">Ordem</th>
-                        <th scope="col">Nome da etapa</th>
-                        <th scope="col">Estado</th>
-                        <th scope="col">Ações</th>
-                    </tr>
-                </thead>
-                <tbody id="stage-rows">
-                    <tr><td class="table-placeholder" colspan="4">A carregar etapas…</td></tr>
-                </tbody>
-            </table>
-        </div>
-        <div class="panel-footer stage-configuration-note">
-            <span>As alterações são aplicadas aos trabalhos em curso; trabalhos concluídos ou entregues não são alterados. Uma nova etapa é adicionada aos trabalhos em curso do tipo selecionado.</span>
-        </div>
-    </section>
+            <p class="dashboard-status work-list-status stage-status" id="stage-status"
+               role="status" aria-live="polite">A carregar etapas…</p>
+
+            <div class="stage-list" id="stage-rows" role="list"></div>
+
+            <div class="panel-footer stage-configuration-note">
+                <span>As alterações são aplicadas aos trabalhos em curso. Trabalhos concluídos ou entregues não são alterados; uma nova etapa é adicionada aos trabalhos em curso deste tipo.</span>
+            </div>
+        </section>
+    </div>
 </section>
 {% endblock %}
 
 {% block scripts %}
-<script type="module" src="{% static 'js/admin-stage-configuration.js' %}"></script>
+<script type="module" src="{% static 'js/admin-stage-configuration.js' %}?v=2"></script>
 {% endblock %}
