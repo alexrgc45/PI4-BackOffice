@@ -25,6 +25,22 @@ def work_list(request):
     )
 
 
+def create_work(request):
+    return render(
+        request,
+        "core/create_work.html",
+        {"active_page": "create_work"},
+    )
+
+
+def work_detail(request, pk):
+    return render(
+        request,
+        "core/work_detail.html",
+        {"active_page": "works", "work_id": pk},
+    )
+
+
 def reception_work_list(request):
     return render(
         request,

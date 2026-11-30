@@ -1,0 +1,181 @@
+{% extends "core/admin_base.html" %}
+{% load static %}
+
+{% block title %}Criar trabalho | Laboratório{% endblock %}
+{% block breadcrumb_label %}Trabalhos / Novo trabalho{% endblock %}
+
+{% block admin_content %}
+<section class="create-work-page" aria-labelledby="create-work-title">
+    <div class="page-heading">
+        <div>
+            <p class="eyebrow">CADASTRO DE TRABALHO</p>
+            <h1 id="create-work-title">Criar Trabalho</h1>
+        </div>
+    </div>
+
+    <section class="creation-intro">
+        <div>
+            <div class="creation-breadcrumb"><span>Backoffice</span><b>›</b><strong>Novo trabalho</strong></div>
+            <h2>Criar trabalho em nome de utilizador</h2>
+            <p>Os dados são guardados diretamente na base de dados do laboratório.</p>
+        </div>
+        <span class="creation-autosave"><i></i> Elaboração iniciada</span>
+    </section>
+
+    <nav class="creation-steps" aria-label="Etapas da criação">
+        <span class="active"><b>1</b> Identificação</span>
+        <span><b>2</b> Configuração</span>
+        <span><b>3</b> Odontograma</span>
+        <span><b>4</b> Anexos e revisão</span>
+    </nav>
+
+    <form id="create-work-form">
+        <section class="creation-section" aria-labelledby="identification-heading">
+            <div class="creation-section-heading">
+                <span>01</span>
+                <div>
+                    <h2 id="identification-heading">Identificação</h2>
+                    <p>Preencha os dados do paciente e da encomenda.</p>
+                </div>
+            </div>
+            <div class="creation-grid">
+                <div class="creation-field">
+                    <label for="client-select">Cliente / Entidade</label>
+                    <select id="client-select" class="form-select">
+                        <option value="">Selecionar cliente (opcional)</option>
+                    </select>
+                </div>
+                <div class="creation-field">
+                    <label for="doctor-select">Médico responsável</label>
+                    <select id="doctor-select" class="form-select">
+                        <option value="">Selecionar médico (opcional)</option>
+                    </select>
+                </div>
+                <div class="creation-field">
+                    <label for="patient-name">Nome do paciente</label>
+                    <input id="patient-name" class="form-control" type="text" maxlength="255" placeholder="Nome do paciente">
+                </div>
+                <div class="creation-field">
+                    <label for="patient-sex">Sexo</label>
+                    <select id="patient-sex" class="form-select">
+                        <option value="">Selecionar</option>
+                        <option value="M">Masculino</option>
+                        <option value="F">Feminino</option>
+                        <option value="outro">Outro</option>
+                    </select>
+                </div>
+                <div class="creation-field">
+                    <label for="patient-age">Idade</label>
+                    <input id="patient-age" class="form-control" type="number" min="0" max="150">
+                </div>
+                <div class="creation-field">
+                    <label for="consultation-date">Próxima consulta</label>
+                    <input id="consultation-date" class="form-control" type="date">
+                </div>
+            </div>
+        </section>
+
+        <section class="creation-section" aria-labelledby="configuration-heading">
+            <div class="creation-section-heading">
+                <span>02</span>
+                <div>
+                    <h2 id="configuration-heading">Configurar trabalho</h2>
+                    <p>Itens, natureza e materiais necessários.</p>
+                </div>
+            </div>
+            <div class="creation-field">
+                <label>Itens do trabalho</label>
+                <div class="work-type-tabs" id="work-type-tabs" role="group" aria-label="Tipos de trabalho"></div>
+                <input id="work-type" type="hidden" value="">
+                <div class="add-item-row">
+                    <input id="work-type-custom" class="form-control" type="text" maxlength="150" placeholder="Novo item">
+                    <button class="add-item-button" id="add-work-type" type="button">Adicionar</button>
+                </div>
+            </div>
+            <div class="creation-grid creation-grid-three">
+                <div class="creation-field">
+                    <label>Natureza</label>
+                    <div class="nature-toggle" id="nature-toggle" role="group" aria-label="Natureza do trabalho">
+                        <button type="button" data-nature="Físico" aria-pressed="false">Físico</button>
+                        <button class="selected" type="button" data-nature="Digital" aria-pressed="true">Digital</button>
+                    </div>
+                    <input id="nature" type="hidden" value="Digital">
+                </div>
+                <div class="creation-field">
+                    <label for="shade">Cor</label>
+                    <input id="shade" class="form-control" type="text" maxlength="50" placeholder="Ex.: A2">
+                </div>
+                <div class="creation-field">
+                    <label for="deadline">Prazo de entrega</label>
+                    <input id="deadline" class="form-control" type="date" title="Prazo de entrega">
+                </div>
+            </div>
+            <div class="creation-field materials-field">
+                <label for="material-custom">Materiais necessários</label>
+                <div class="add-item-row">
+                    <input id="material-custom" class="form-control" type="text" maxlength="100" placeholder="Escreva o material">
+                    <button class="add-item-button" id="add-material" type="button">Adicionar</button>
+                </div>
+                <div class="selected-items" id="selected-materials" aria-live="polite"></div>
+            </div>
+        </section>
+
+        <section class="creation-section" aria-labelledby="odontogram-heading">
+            <div class="creation-section-heading">
+                <span>03</span>
+                <div>
+                    <h2 id="odontogram-heading">Odontograma interativo - opcional</h2>
+                    <p>Selecione os dentes envolvidos neste trabalho.</p>
+                </div>
+                <button class="odontogram-clear" id="odontogram-clear" type="button">Limpar seleção</button>
+            </div>
+            <div class="odontogram" id="odontogram" aria-label="Odontograma"></div>
+            <input id="tooth-numbers" type="hidden" value="">
+        </section>
+
+        <section class="creation-section" aria-labelledby="review-heading">
+            <div class="creation-section-heading">
+                <span>04</span>
+                <div>
+                    <h2 id="review-heading">Anexos e revisão</h2>
+                    <p>Informação complementar para o laboratório.</p>
+                </div>
+            </div>
+            <label class="upload-zone" for="work-files">
+                <span class="upload-icon" aria-hidden="true">↑</span>
+                <strong>Carregamento de ficheiros indisponível</strong>
+                <small>STL, PDF, JPG ou PNG</small>
+            </label>
+            <p class="creation-field-note">Os anexos ainda não são enviados nem guardados. Os restantes dados do trabalho são guardados no Neon.</p>
+            <input id="work-files" type="file" accept=".stl,.pdf,.jpg,.jpeg,.png" multiple disabled hidden>
+            <div class="creation-field review-notes">
+                <label for="notes">Notas técnicas e observações</label>
+                <textarea id="notes" class="form-control" rows="4" placeholder="Indicações técnicas e observações..."></textarea>
+            </div>
+            <div class="creation-grid review-data-grid">
+                <div class="creation-field">
+                    <label for="deadline">Prazo de entrega</label>
+                    <input id="deadline" class="form-control" type="date" title="Prazo de entrega">
+                </div>
+                <div class="creation-field">
+                    <label for="priority">Prioridade</label>
+                    <select id="priority" class="form-select">
+                        <option value="Normal">Normal</option>
+                        <option value="Urgente">Urgente</option>
+                    </select>
+                </div>
+            </div>
+        </section>
+
+        <p class="dashboard-status" id="create-work-status" role="status" aria-live="polite"></p>
+        <div class="creation-actions">
+            <button class="creation-cancel" type="button" id="cancel-create">Cancelar</button>
+            <button class="create-work-submit" type="submit" id="submit-create">Criar trabalho</button>
+        </div>
+    </form>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="{% static 'js/admin-create-work.js' %}?v=20261129-2317"></script>
+{% endblock %}

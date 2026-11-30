@@ -1,11 +1,10 @@
 import { apiRequest, clearSession } from "./api.js";
 import { createCell, formatDate, statusTone } from "./admin-ui.js";
 
-const workRows = document.querySelector("#work-rows");
-const receptionList = document.querySelector("#reception-list");
+const priorityList = document.querySelector("#priority-list");
+const flowRows = document.querySelector("#flow-rows");
 const dashboardStatus = document.querySelector("#dashboard-status");
 const logoutButton = document.querySelector("#logout-button");
-
 const completedStates = new Set(["Concluído", "Entregue"]);
 
 logoutButton.addEventListener("click", () => {
@@ -13,46 +12,77 @@ logoutButton.addEventListener("click", () => {
     window.location.replace("/");
 });
 
-document.querySelector("#today-date").textContent = new Intl.DateTimeFormat("pt-PT", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-}).format(new Date());
-
 function setMetric(id, value) {
     document.querySelector(`#${id}`).textContent = String(value);
 }
 
 function renderWorks(works) {
-    workRows.replaceChildren();
     const activeWorks = works.filter((work) => !completedStates.has(work.estado));
-    document.querySelector("#work-count").textContent =
-        `${activeWorks.length} ${activeWorks.length === 1 ? "trabalho ativo" : "trabalhos ativos"}`;
-    document.querySelector("#work-summary").textContent =
-        activeWorks.length === 0 ? "Não há trabalhos ativos por acompanhar." : "Ordenados pelo prazo de entrega mais próximo.";
-
-    if (activeWorks.length === 0) {
-        const row = document.createElement("tr");
-        const cell = createCell("Não há trabalhos ativos por acompanhar.", "table-placeholder");
-        cell.colSpan = 5;
-        row.append(cell);
-        workRows.append(row);
-        return;
-    }
-
     const orderedWorks = [...activeWorks].sort((a, b) => {
         if (!a.data_limite) return 1;
         if (!b.data_limite) return -1;
         return a.data_limite.localeCompare(b.data_limite);
     });
 
-    for (const work of orderedWorks.slice(0, 7)) {
+    priorityList.replaceChildren();
+    if (orderedWorks.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "table-placeholder";
+        empty.textContent = "Não há trabalhos ativos por acompanhar.";
+        priorityList.append(empty);
+    } else {
+        orderedWorks.slice(0, 4).forEach((work, index) => {
+            const item = document.createElement("article");
+            item.className = `priority-item${index < 2 ? " priority-urgent" : ""}`;
+
+            const marker = document.createElement("span");
+            marker.className = "priority-item-marker";
+            marker.textContent = index < 2 ? "!" : "i";
+
+            const patient = document.createElement("div");
+            patient.className = "priority-patient";
+            patient.innerHTML = `<strong>${work.paciente_nome || "Paciente"}</strong><span>#PT ${String(work.id).padStart(4, "0")} · ${work.tipo_trabalho_nome || work.natureza || "Trabalho"}</span>`;
+
+            const dentist = document.createElement("div");
+            dentist.className = "priority-dentist";
+            dentist.innerHTML = `<span>Médico responsável</span><strong>${work.medico_nome || "Por definir"}</strong>`;
+
+            const stateWrap = document.createElement("div");
+            stateWrap.className = "priority-state";
+            const badge = document.createElement("span");
+            badge.className = `status-pill ${statusTone(work.estado)}`;
+            badge.textContent = work.estado;
+            stateWrap.append(badge);
+
+            const deadline = document.createElement("div");
+            deadline.className = "priority-deadline";
+            deadline.innerHTML = `<strong>${formatDate(work.data_limite)}</strong><span>${work.data_limite ? "Prazo" : "Sem prazo"}</span>`;
+
+            const arrow = document.createElement("span");
+            arrow.className = "priority-arrow";
+            arrow.textContent = "›";
+            item.append(marker, patient, dentist, stateWrap, deadline, arrow);
+            priorityList.append(item);
+        });
+    }
+
+    flowRows.replaceChildren();
+    if (orderedWorks.length === 0) {
         const row = document.createElement("tr");
+        const cell = createCell("Não há trabalhos ativos.", "table-placeholder");
+        cell.colSpan = 6;
+        row.append(cell);
+        flowRows.append(row);
+        return;
+    }
+
+    orderedWorks.slice(0, 8).forEach((work) => {
+        const row = document.createElement("tr");
+        row.className = "flow-row";
         row.append(
-            createCell(`#${work.id}`, "work-id"),
-            createCell(work.paciente_nome),
+            createCell(`#${work.id} · ${work.paciente_nome || "Paciente"}`, "flow-patient"),
             createCell(work.tipo_trabalho_nome || work.natureza),
+            createCell(work.medico_nome || "Por definir"),
         );
 
         const stateCell = document.createElement("td");
@@ -60,53 +90,27 @@ function renderWorks(works) {
         badge.className = `status-pill ${statusTone(work.estado)}`;
         badge.textContent = work.estado;
         stateCell.append(badge);
-        row.append(stateCell, createCell(formatDate(work.data_limite)));
-        workRows.append(row);
-    }
+        row.append(
+            stateCell,
+            createCell(formatDate(work.data_limite)),
+            createCell("›", "flow-arrow"),
+        );
+        flowRows.append(row);
+    });
 }
 
 function renderReception(orders) {
-    receptionList.replaceChildren();
-    document.querySelector("#reception-summary").textContent =
-        orders.length === 0
-            ? "Não há pedidos a aguardar análise."
-            : `${orders.length} ${orders.length === 1 ? "pedido aguarda" : "pedidos aguardam"} análise.`;
-
-    if (orders.length === 0) {
-        const empty = document.createElement("p");
-        empty.className = "table-placeholder reception-empty";
-        empty.textContent = "A fila de receção está em dia.";
-        receptionList.append(empty);
-        return;
-    }
-
-    for (const order of orders.slice(0, 5)) {
-        const item = document.createElement("article");
-        item.className = "reception-item";
-
-        const top = document.createElement("div");
-        top.className = "reception-item-top";
-        const patient = document.createElement("strong");
-        patient.textContent = order.paciente_nome;
-        const id = document.createElement("span");
-        id.textContent = `#${order.id}`;
-        top.append(patient, id);
-
-        const detail = document.createElement("p");
-        detail.textContent = order.cliente_nome || "Clínica não identificada";
-        const date = document.createElement("time");
-        date.className = "reception-date";
-        date.textContent = formatDate(order.data_criacao?.slice(0, 10));
-
-        item.append(top, detail, date);
-        receptionList.append(item);
-    }
+    document.querySelector("#dashboard-subtitle").textContent =
+        `${orders.length} ${orders.length === 1 ? "pedido aguarda análise" : "pedidos aguardam análise"} · dados atualizados agora`;
+    document.querySelector("#metric-pending-caption").textContent =
+        orders.length === 0 ? "Nenhum pedido por aceitar" : "Atualizado em tempo real";
 }
 
 async function loadDashboard() {
     try {
-        const [user, works, orders] = await Promise.all([
+        const [user, profile, works, orders] = await Promise.all([
             apiRequest("/api/v1/auth/me/"),
+            apiRequest("/api/v1/admin/perfil/"),
             apiRequest("/api/v1/trabalhos/"),
             apiRequest("/api/v1/encomendas/rececao/"),
         ]);
@@ -118,6 +122,12 @@ async function loadDashboard() {
         }
 
         document.querySelector("#sidebar-email").textContent = user.email;
+        document.querySelector("#sidebar-name").textContent = profile.nome || "Administrador";
+        const firstName = (profile.nome || "Catarina").trim().split(/\s+/)[0];
+        const hour = new Date().getHours();
+        const greeting = hour < 12 ? "Bom dia" : hour < 20 ? "Boa tarde" : "Boa noite";
+        document.querySelector("#dashboard-greeting").textContent = `${greeting}, ${firstName}.`;
+
         const production = works.filter((work) =>
             ["Por Iniciar", "Em Processamento"].includes(work.estado),
         ).length;
@@ -128,14 +138,21 @@ async function loadDashboard() {
         setMetric("metric-production", production);
         setMetric("metric-standby", standby);
         setMetric("metric-completed", completed);
+        document.querySelector("#metric-production-caption").textContent =
+            production === 1 ? "1 trabalho em curso" : `${production} trabalhos em curso`;
+        document.querySelector("#metric-waiting-caption").textContent =
+            standby === 1 ? "1 trabalho em espera" : `${standby} trabalhos em espera`;
+        document.querySelector("#metric-completed-caption").textContent =
+            completed === 1 ? "1 trabalho concluído" : `${completed} trabalhos concluídos`;
+
         renderWorks(works);
         renderReception(orders);
-        dashboardStatus.textContent = "Dados atualizados a partir do sistema.";
+        dashboardStatus.textContent = "";
     } catch (error) {
         dashboardStatus.textContent = error.message || "Não foi possível carregar os dados.";
         dashboardStatus.classList.add("dashboard-status-error");
-        workRows.replaceChildren();
-        receptionList.replaceChildren();
+        priorityList.replaceChildren();
+        flowRows.replaceChildren();
     }
 }
 

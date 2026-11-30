@@ -1,0 +1,282 @@
+{% extends "core/admin_base.html" %}
+{% load static %}
+
+{% block title %}Ficha do trabalho | Laboratório{% endblock %}
+{% block breadcrumb_label %}Ficha do trabalho{% endblock %}
+
+{% block admin_content %}
+<section class="work-detail-page" id="work-detail" data-work-id="{{ work_id }}"
+         aria-labelledby="work-detail-title">
+    <a class="work-detail-back" href="{% url 'core:work_list' %}">
+        <span aria-hidden="true">←</span> Voltar aos trabalhos
+    </a>
+
+    <header class="work-detail-hero">
+        <div class="work-detail-hero-main">
+            <p class="eyebrow">FICHA DO TRABALHO</p>
+            <div class="work-detail-title-row">
+                <h1 id="work-detail-title">Trabalho #{{ work_id }}</h1>
+                <span class="status-pill status-active" id="work-detail-state">A carregar…</span>
+            </div>
+            <p class="work-detail-subtitle" id="work-detail-type">A carregar dados do trabalho…</p>
+        </div>
+        <div class="work-detail-hero-meta">
+            <div>
+                <span>Paciente</span>
+                <strong id="work-detail-patient">—</strong>
+            </div>
+            <div>
+                <span>Prazo de entrega</span>
+                <strong id="work-detail-deadline">—</strong>
+            </div>
+        </div>
+    </header>
+
+    <nav class="work-detail-tabs" role="tablist" aria-label="Secções do trabalho">
+        <button class="work-detail-tab" id="work-tab-summary" type="button"
+                role="tab" aria-selected="false" aria-controls="work-panel-summary">Resumo</button>
+        <button class="work-detail-tab active" id="work-tab-execution" type="button"
+                role="tab" aria-selected="true" aria-controls="work-panel-execution">Execução</button>
+        <button class="work-detail-tab" type="button" role="tab" aria-selected="false"
+                disabled title="Disponível mais tarde">Dados</button>
+        <button class="work-detail-tab" type="button" role="tab" aria-selected="false"
+                disabled title="Disponível mais tarde">Itens</button>
+        <button class="work-detail-tab" type="button" role="tab" aria-selected="false"
+                disabled title="Disponível mais tarde">Odontograma</button>
+        <button class="work-detail-tab" type="button" role="tab" aria-selected="false"
+                disabled title="Disponível mais tarde">Etapas</button>
+        <button class="work-detail-tab" type="button" role="tab" aria-selected="false"
+                disabled title="Disponível mais tarde">Notas e ficheiros</button>
+        <button class="work-detail-tab" type="button" role="tab" aria-selected="false"
+                disabled title="Disponível mais tarde">Histórico</button>
+    </nav>
+
+    <p class="work-detail-status" id="work-detail-loading" role="status" aria-live="polite">
+        A carregar ficha do trabalho…
+    </p>
+    <div class="work-detail-error" id="work-detail-error" role="alert" hidden></div>
+
+    <section class="work-detail-tab-panel" id="work-panel-summary" role="tabpanel"
+             aria-labelledby="work-tab-summary" hidden>
+        <div class="work-detail-content" id="work-summary">
+            <section class="panel work-summary-panel" aria-labelledby="work-summary-heading">
+                <div class="panel-heading">
+                    <div>
+                        <p class="eyebrow">INFORMAÇÃO PRINCIPAL</p>
+                        <h2 id="work-summary-heading">Resumo do trabalho</h2>
+                    </div>
+                    <span class="work-summary-reference" id="work-summary-reference"></span>
+                </div>
+                <dl class="work-summary-grid">
+                    <div class="work-summary-field">
+                        <dt>Cliente</dt>
+                        <dd id="work-detail-client">—</dd>
+                    </div>
+                    <div class="work-summary-field">
+                        <dt>Paciente</dt>
+                        <dd id="work-summary-patient">—</dd>
+                    </div>
+                    <div class="work-summary-field">
+                        <dt>Médico responsável</dt>
+                        <dd>Por definir</dd>
+                    </div>
+                    <div class="work-summary-field">
+                        <dt>Responsável atual</dt>
+                        <dd>Por definir</dd>
+                    </div>
+                    <div class="work-summary-field">
+                        <dt>Natureza</dt>
+                        <dd id="work-detail-nature">—</dd>
+                    </div>
+                    <div class="work-summary-field">
+                        <dt>Cor</dt>
+                        <dd id="work-detail-color">—</dd>
+                    </div>
+                    <div class="work-summary-field work-summary-field-wide">
+                        <dt>Materiais</dt>
+                        <dd id="work-detail-materials">—</dd>
+                    </div>
+                    <div class="work-summary-field work-summary-field-wide">
+                        <dt>Observações</dt>
+                        <dd class="work-summary-notes" id="work-detail-notes">—</dd>
+                    </div>
+                </dl>
+            </section>
+
+            <aside class="panel work-consultation-panel" aria-labelledby="work-consultation-heading">
+                <p class="eyebrow">ACOMPANHAMENTO</p>
+                <h2 id="work-consultation-heading">Próxima consulta</h2>
+                <p class="work-consultation-date" id="work-detail-consultation">—</p>
+                <p class="work-consultation-caption">Data associada ao acompanhamento deste trabalho.</p>
+                <div class="work-consultation-divider"></div>
+                <dl class="work-consultation-meta">
+                    <div>
+                        <dt>Estado</dt>
+                        <dd id="work-detail-state-secondary">—</dd>
+                    </div>
+                    <div>
+                        <dt>Criado em</dt>
+                        <dd id="work-detail-created">—</dd>
+                    </div>
+                </dl>
+            </aside>
+        </div>
+    </section>
+
+    <section class="work-detail-tab-panel work-execution-page" id="work-panel-execution"
+             role="tabpanel" aria-labelledby="work-tab-execution">
+        <p class="work-detail-status" id="execution-loading" role="status" aria-live="polite">
+            A carregar dados de execução…
+        </p>
+        <div class="work-detail-error" id="execution-error" role="alert" hidden></div>
+
+        <section class="panel execution-stage-banner" aria-labelledby="execution-stage-title">
+            <div>
+                <p class="eyebrow">EXECUÇÃO DE ETAPAS</p>
+                <h2 id="execution-stage-title">A carregar etapa…</h2>
+                <p id="execution-stage-caption">A carregar estado da execução…</p>
+            </div>
+            <span class="status-pill status-active" id="execution-stage-state">—</span>
+        </section>
+
+        <section class="panel execution-current-panel" aria-labelledby="execution-current-title">
+            <div class="execution-current-heading">
+                <span class="execution-clock-icon" aria-hidden="true">◷</span>
+                <div>
+                    <p class="eyebrow" id="execution-current-eyebrow">ETAPA ATUAL</p>
+                    <h2 id="execution-current-title">A carregar…</h2>
+                    <p id="execution-current-caption">—</p>
+                </div>
+            </div>
+            <div class="execution-start-controls" id="execution-start-controls" hidden>
+                <p id="execution-start-message"></p>
+                <button class="execution-stage-action is-primary" id="execution-start-stage-button"
+                        type="button">Selecionar etapa</button>
+            </div>
+            <ol class="execution-stage-list" id="execution-stage-list"></ol>
+            <p class="execution-empty" id="execution-no-stage" hidden>
+                Este trabalho ainda não tem etapas de execução configuradas.
+            </p>
+            <p class="execution-action-status" id="execution-action-status"
+               role="status" aria-live="polite"></p>
+        </section>
+
+        <dialog class="execution-action-dialog" id="execution-action-dialog"
+                aria-labelledby="execution-dialog-title">
+            <form id="execution-action-form">
+                <h2 id="execution-dialog-title">Atualizar etapa</h2>
+                <p id="execution-dialog-description"></p>
+                <div class="execution-dialog-fields" id="execution-start-fields" hidden>
+                    <label class="execution-dialog-field">
+                        <span>Etapa a iniciar</span>
+                        <select id="execution-start-stage">
+                            <option value="">Seleciona uma etapa</option>
+                        </select>
+                    </label>
+                    <label class="execution-dialog-field" id="execution-start-custom-name-field" hidden>
+                        <span>Nome da etapa específica</span>
+                        <input id="execution-start-custom-name" type="text" maxlength="150"
+                               autocomplete="off" placeholder="Ex.: Acabamento personalizado">
+                    </label>
+                    <label class="execution-dialog-field" id="execution-start-collaborator-field">
+                        <span>Colaborador responsável</span>
+                        <select id="execution-start-collaborator">
+                            <option value="">Seleciona um colaborador</option>
+                        </select>
+                    </label>
+                </div>
+                <label class="execution-dialog-field" id="execution-justification-field" hidden>
+                    <span>Justificação do standby</span>
+                    <textarea id="execution-justification" maxlength="2000"
+                              placeholder="Indica o motivo da suspensão"></textarea>
+                </label>
+                <div class="execution-dialog-fields" id="execution-next-fields" hidden>
+                    <label class="execution-dialog-field">
+                        <span>Encaminhar para uma etapa (opcional)</span>
+                        <select id="execution-next-stage">
+                            <option value="">Concluir sem encaminhar</option>
+                        </select>
+                    </label>
+                    <label class="execution-dialog-field">
+                        <span>Colaborador responsável</span>
+                        <select id="execution-next-collaborator" disabled>
+                            <option value="">Seleciona um colaborador</option>
+                        </select>
+                    </label>
+                </div>
+                <p class="execution-dialog-error" id="execution-dialog-error"
+                   role="alert" hidden></p>
+                <div class="execution-dialog-actions">
+                    <button class="button-secondary" id="execution-dialog-cancel"
+                            type="button">Voltar</button>
+                    <button class="button-primary" id="execution-dialog-submit"
+                            type="submit">Confirmar</button>
+                </div>
+            </form>
+        </dialog>
+
+        <div class="execution-tools-grid">
+            <section class="panel execution-tool-panel" aria-labelledby="execution-notes-heading">
+                <div class="execution-panel-heading">
+                    <div>
+                        <h2 id="execution-notes-heading">Notas de execução</h2>
+                        <p>Registo interno do trabalho</p>
+                    </div>
+                </div>
+                <form class="execution-note-form" id="execution-note-form">
+                    <label class="visually-hidden" for="execution-note-input">Nota de execução</label>
+                    <textarea id="execution-note-input" maxlength="5000" required
+                              placeholder="Adicionar uma nota ao trabalho…"></textarea>
+                    <div class="execution-note-footer">
+                        <p class="execution-note-status" id="execution-note-status"
+                           role="status" aria-live="polite"></p>
+                        <button class="execution-note-submit" id="execution-note-submit" type="submit">
+                            <span aria-hidden="true">▱</span> Guardar nota
+                        </button>
+                    </div>
+                </form>
+                <ul class="execution-notes-list" id="execution-notes-list" hidden></ul>
+            </section>
+
+            <section class="panel execution-tool-panel" aria-labelledby="execution-resources-heading">
+                <div class="execution-panel-heading">
+                    <div>
+                        <h2 id="execution-resources-heading">Recursos</h2>
+                        <p>Documentação da etapa</p>
+                    </div>
+                </div>
+                <div class="execution-resource-actions">
+                    <button class="execution-resource-card" id="execution-photo-button" type="button">
+                        <span class="execution-resource-icon" aria-hidden="true">▣</span>
+                        <span><strong>Adicionar fotografia</strong><small>Captura de trabalho</small></span>
+                    </button>
+                    <input class="visually-hidden" id="execution-photo-input" type="file"
+                           accept="image/jpeg,image/png,image/gif,image/webp">
+                    <button class="execution-resource-card" id="execution-files-toggle" type="button"
+                            aria-expanded="false" aria-controls="execution-files-list">
+                        <span class="execution-resource-icon" aria-hidden="true">▤</span>
+                        <span><strong>Consultar ficheiros</strong><small id="execution-files-count">A carregar…</small></span>
+                    </button>
+                </div>
+                <p class="execution-upload-status" id="execution-upload-status"
+                   role="status" aria-live="polite"></p>
+                <ul class="execution-files-list" id="execution-files-list" hidden></ul>
+            </section>
+        </div>
+
+        <section class="panel execution-history-panel" aria-labelledby="execution-history-heading">
+            <div class="execution-panel-heading">
+                <div>
+                    <h2 id="execution-history-heading">Etapas anteriores</h2>
+                    <p id="execution-history-count">A carregar histórico…</p>
+                </div>
+            </div>
+            <ol class="execution-history-list" id="execution-history-list"></ol>
+        </section>
+    </section>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="{% static 'js/admin-work-detail.js' %}?v=20261130-0026"></script>
+{% endblock %}

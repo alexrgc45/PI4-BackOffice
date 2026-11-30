@@ -12,7 +12,10 @@
             <h1 id="page-title">Trabalhos</h1>
             <p class="page-subtitle">Consulte o estado e os prazos dos trabalhos do laboratório.</p>
         </div>
-        <button class="btn btn-gold" id="refresh-works" type="button">Atualizar lista</button>
+        <div class="work-page-actions">
+            <a class="btn btn-gold" href="{% url 'core:create_work' %}">Criar trabalho</a>
+            <button class="btn btn-outline-light" id="refresh-works" type="button">Atualizar lista</button>
+        </div>
     </div>
 
     <section class="panel work-list-panel" aria-labelledby="work-list-heading">
@@ -63,5 +66,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script type="module" src="{% static 'js/admin-work-list.js' %}"></script>
+<script type="module" src="{% static 'js/admin-work-list.js' %}?v=20261129-2350"></script>
 {% endblock %}

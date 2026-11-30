@@ -239,22 +239,156 @@ class TemplateEtapaCreateSerializer(serializers.ModelSerializer):
 
 class TrabalhoSerializer(serializers.ModelSerializer):
     paciente_nome = serializers.CharField(source="encomenda.paciente_nome", read_only=True)
+    cliente_nome = serializers.CharField(source="encomenda.cliente.nome", read_only=True)
+    paciente_idade = serializers.IntegerField(
+        source="encomenda.paciente_idade",
+        read_only=True,
+        allow_null=True,
+    )
+    paciente_sexo = serializers.CharField(
+        source="encomenda.paciente_sexo",
+        read_only=True,
+        allow_null=True,
+    )
     tipo_trabalho_nome = serializers.CharField(source="tipo_trabalho.nome", read_only=True)
+    estado = serializers.SerializerMethodField()
+    materiais = serializers.SerializerMethodField()
 
     class Meta:
         model = Trabalho
         fields = (
             "id",
             "encomenda",
+            "cliente_nome",
             "paciente_nome",
+            "paciente_idade",
+            "paciente_sexo",
             "tipo_trabalho_nome",
             "natureza",
+            "cor",
+            "observacoes",
+            "materiais",
             "estado",
             "data_limite",
             "data_proxima_consulta",
             "data_finalizacao",
+            "criado_em",
         )
         read_only_fields = fields
+
+    def get_materiais(self, trabalho):
+        return [
+            item.material.nome
+            for item in trabalho.trabalhomaterial_set.all()
+        ]
+
+    def get_estado(self, trabalho):
+        return {
+            "pendente": "Por Iniciar",
+            "em_progresso": "Em Processamento",
+            "standby": "Em Espera",
+            "concluido": "Concluído",
+            "cancelado": "Cancelado",
+        }.get(trabalho.estado, trabalho.estado)
+
+
+class TrabalhoCreateSerializer(serializers.Serializer):
+    client_id = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+    doctor_id = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+    patient_name = serializers.CharField(max_length=255, required=False, allow_blank=True, default="Paciente por identificar")
+    patient_age = serializers.IntegerField(min_value=0, max_value=150, required=False, allow_null=True)
+    patient_sex = serializers.ChoiceField(
+        choices=("M", "F", "outro"),
+        required=False,
+        allow_null=True,
+        default="outro",
+    )
+    work_type = serializers.CharField(max_length=150, required=False, allow_blank=True, default="Não especificado")
+    nature = serializers.CharField(max_length=100, required=False, allow_blank=True, default="Não especificada")
+    material = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    materials = serializers.ListField(
+        child=serializers.CharField(max_length=100, allow_blank=False),
+        required=False,
+    )
+    shade = serializers.CharField(max_length=50, required=False, allow_blank=True)
+    notes = serializers.CharField(required=False, allow_blank=True)
+    deadline = serializers.DateField(required=False, allow_null=True)
+    consultation_date = serializers.DateField(required=False, allow_null=True)
+    priority = serializers.ChoiceField(choices=("Normal", "Urgente"), required=False, default="Normal")
+    tooth_numbers = serializers.ListField(
+        child=serializers.IntegerField(min_value=11, max_value=48),
+        required=False,
+    )
+
+
+class NotaExecucaoCreateSerializer(serializers.Serializer):
+    conteudo = serializers.CharField(max_length=5000, allow_blank=False)
+
+
+class EtapaExecucaoActionSerializer(serializers.Serializer):
+    acao = serializers.ChoiceField(
+        choices=("atribuir", "assumir", "concluir", "cancelar", "standby", "retomar")
+    )
+    etapa_id = serializers.IntegerField(min_value=1, required=False)
+    template_etapa_id = serializers.IntegerField(min_value=1, required=False)
+    etapa_nome = serializers.CharField(
+        max_length=150,
+        required=False,
+        allow_blank=False,
+        trim_whitespace=True,
+    )
+    colaborador_id = serializers.IntegerField(min_value=1, required=False)
+    etapa_seguinte_id = serializers.IntegerField(min_value=1, required=False)
+    colaborador_seguinte_id = serializers.IntegerField(min_value=1, required=False)
+    justificacao = serializers.CharField(max_length=2000, required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        action = attrs["acao"]
+        is_assignment = action in ("atribuir", "assumir")
+        has_stage = "etapa_id" in attrs
+        has_template = "template_etapa_id" in attrs
+        has_stage_name = "etapa_nome" in attrs
+        if is_assignment and sum((has_stage, has_template, has_stage_name)) != 1:
+            raise serializers.ValidationError(
+                {"etapa_id": "Seleciona uma etapa disponível."}
+            )
+        if action == "assumir" and has_stage_name:
+            raise serializers.ValidationError(
+                {"etapa_nome": "Só um administrador pode criar uma etapa para o trabalho."}
+            )
+        if not is_assignment and (not has_stage or has_template or has_stage_name):
+            raise serializers.ValidationError(
+                {"etapa_id": "Indica a etapa a atualizar."}
+            )
+        if action == "atribuir" and "colaborador_id" not in attrs:
+            raise serializers.ValidationError(
+                {"colaborador_id": "Seleciona o colaborador responsável."}
+            )
+        if action != "atribuir" and "colaborador_id" in attrs:
+            raise serializers.ValidationError(
+                {"colaborador_id": "Este campo só se aplica à atribuição de uma etapa."}
+            )
+        next_stage = attrs.get("etapa_seguinte_id")
+        next_collaborator = attrs.get("colaborador_seguinte_id")
+        if action == "concluir" and (next_stage is None) != (next_collaborator is None):
+            raise serializers.ValidationError(
+                "Para encaminhar a etapa seguinte, seleciona a etapa e o colaborador."
+            )
+        if action != "concluir" and (
+            next_stage is not None or next_collaborator is not None
+        ):
+            raise serializers.ValidationError(
+                "A etapa seguinte só pode ser indicada ao concluir uma etapa."
+            )
+        if action == "standby" and not attrs.get("justificacao", "").strip():
+            raise serializers.ValidationError(
+                {"justificacao": "Indica o motivo para colocar a etapa em standby."}
+            )
+        if action != "standby" and "justificacao" in attrs:
+            raise serializers.ValidationError(
+                {"justificacao": "A justificação só se aplica à ação de standby."}
+            )
+        return attrs
 
 
 class PermissaoColaboradorSerializer(serializers.ModelSerializer):

@@ -16,8 +16,13 @@ from .views import (
     TemplateEtapaListCreateView,
     TemplateEtapaUpdateView,
     TokenObtainView,
-    TrabalhoViewSet,
     TipoTrabalhoListView,
+    TrabalhoCreateView,
+    TrabalhoExecucaoEtapaView,
+    TrabalhoExecucaoView,
+    TrabalhoFicheiroDownloadView,
+    TrabalhoFicheiroUploadView,
+    TrabalhoViewSet,
     UtilizadorPendenteApproveView,
     UtilizadorPendenteListView,
     UtilizadorPendenteRejectView,
@@ -29,6 +34,27 @@ router = DefaultRouter()
 router.register("trabalhos", TrabalhoViewSet, basename="trabalho")
 
 urlpatterns = [
+    path("trabalhos/criar/", TrabalhoCreateView.as_view(), name="trabalho-criar"),
+    path(
+        "trabalhos/<int:pk>/execucao/",
+        TrabalhoExecucaoView.as_view(),
+        name="trabalho-execucao",
+    ),
+    path(
+        "trabalhos/<int:pk>/execucao/etapa/",
+        TrabalhoExecucaoEtapaView.as_view(),
+        name="trabalho-execucao-etapa",
+    ),
+    path(
+        "trabalhos/<int:pk>/ficheiros/",
+        TrabalhoFicheiroUploadView.as_view(),
+        name="trabalho-ficheiro-upload",
+    ),
+    path(
+        "trabalhos/<int:pk>/ficheiros/<int:file_id>/download/",
+        TrabalhoFicheiroDownloadView.as_view(),
+        name="trabalho-ficheiro-download",
+    ),
     path("auth/token/", TokenObtainView.as_view(), name="token-obtain"),
     path("auth/token/refresh/", TokenRefreshView.as_view(), name="token-refresh"),
     path("auth/me/", CurrentUserView.as_view(), name="current-user"),

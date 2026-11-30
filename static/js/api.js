@@ -51,10 +51,12 @@ async function refreshAccessToken() {
 }
 
 export async function apiRequest(path, options = {}) {
+    const { body, responseType, ...fetchOptions } = options;
+    const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
     const send = (accessToken) => {
-        const headers = new Headers(options.headers || {});
+        const headers = new Headers(fetchOptions.headers || {});
         headers.set("Accept", "application/json");
-        if (options.body !== undefined) {
+        if (body !== undefined && !isFormData) {
             headers.set("Content-Type", "application/json");
         }
         if (accessToken) {
@@ -62,9 +64,9 @@ export async function apiRequest(path, options = {}) {
         }
 
         return fetch(path, {
-            ...options,
+            ...fetchOptions,
             headers,
-            body: options.body === undefined ? undefined : JSON.stringify(options.body),
+            body: body === undefined || isFormData ? body : JSON.stringify(body),
         });
     };
 
@@ -83,10 +85,19 @@ export async function apiRequest(path, options = {}) {
     }
     if (!response.ok) {
         const payload = await response.json();
-        throw new Error(payload.detail || "Não foi possível carregar os dados.");
+        const detail = payload.detail || Object.entries(payload)
+            .map(([field, messages]) => {
+                const message = Array.isArray(messages) ? messages.join(" ") : String(messages);
+                return `${field}: ${message}`;
+            })
+            .join(" ");
+        throw new Error(detail || "Não foi possível concluir o pedido.");
     }
     if (response.status === 204) {
         return null;
+    }
+    if (responseType === "blob") {
+        return response.blob();
     }
     return response.json();
 }

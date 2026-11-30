@@ -67,11 +67,25 @@ function renderWorks() {
 
     for (const work of filteredWorks) {
         const row = document.createElement("tr");
+        row.className = "work-clickable-row";
+        const workLink = document.createElement("a");
+        workLink.className = "work-row-link";
+        workLink.href = `/trabalhos/${encodeURIComponent(work.id)}/`;
+        workLink.textContent = `#${work.id}`;
+        const workCell = document.createElement("td");
+        workCell.className = "work-id";
+        workCell.append(workLink);
         row.append(
-            createCell(`#${work.id}`, "work-id"),
+            workCell,
             createCell(work.paciente_nome),
             createCell(work.tipo_trabalho_nome || work.natureza),
         );
+        row.addEventListener("click", (event) => {
+            if (event.target instanceof Element && event.target.closest("a, button")) {
+                return;
+            }
+            window.location.assign(workLink.href);
+        });
 
         const stateCell = document.createElement("td");
         const badge = document.createElement("span");
@@ -97,7 +111,7 @@ async function loadWorks() {
             apiRequest("/api/v1/auth/me/"),
             apiRequest("/api/v1/trabalhos/"),
         ]);
-        if (user.perfil !== "administrador") {
+        if (!["administrador", "colaborador"].includes(user.perfil)) {
             clearSession();
             window.location.replace("/");
             return;

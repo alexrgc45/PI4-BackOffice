@@ -68,6 +68,9 @@ A API REST está versionada em `/api/v1/` e usa JWT com a tabela `utilizador` ex
 - `GET /api/v1/notificacoes/` lista notificações da conta autenticada; `POST /api/v1/notificacoes/{id}/ler/` marca uma notificação própria como lida.
 - `GET /api/v1/tipos-trabalho/` lista os tipos de trabalho; `GET` e `POST /api/v1/tipos-trabalho/{id}/etapas/` consultam ou acrescentam etapas ao modelo do tipo; `PATCH /api/v1/etapas-template/{id}/` altera o nome, a ordem ou o estado ativo de uma etapa. Estas operações só estão disponíveis para administradores.
 - `GET /api/v1/trabalhos/` e `GET /api/v1/trabalhos/{id}/` expõem trabalhos em modo de leitura, com resultados limitados pelo perfil.
+- `GET /api/v1/trabalhos/{id}/execucao/` consulta etapas, histórico, notas e ficheiros de um trabalho; `POST` no mesmo endereço guarda uma nota interna. Administradores e colaboradores podem aceder aos trabalhos operacionais que lhes estão disponíveis.
+- `POST /api/v1/trabalhos/{id}/execucao/etapa/` permite atribuir ou assumir uma etapa, concluí-la, reabri-la, colocá-la em standby ou retomá-la. Cada transição é validada e registada na base de dados; as etapas não têm ordem obrigatória.
+- `POST /api/v1/trabalhos/{id}/ficheiros/` guarda fotografias JPG, PNG, GIF ou WebP até 10 MB em `MEDIA_ROOT` e regista os metadados no Neon. `GET /api/v1/trabalhos/{id}/ficheiros/{file_id}/download/` permite à equipa transferir um ficheiro com autenticação.
 - `GET /api/v1/encomendas/rececao/` lista pedidos em avaliação para administradores e colaboradores com a permissão de receção.
 - `GET` e `POST /api/v1/permissoes/colaboradores/{id}/` consultam ou concedem permissões; `DELETE /api/v1/permissoes/colaboradores/{id}/{codigo}/` revoga uma permissão. Apenas administradores podem gerir delegações.
 
@@ -75,7 +78,9 @@ Envia o token de acesso no cabeçalho `Authorization: Bearer <access>`. O campo 
 
 Para entrar na fila de aprovação, o registo deve criar a linha de `utilizador` inativa e a linha correspondente de `cliente` ou `colaborador`, também inativa. A aprovação ativa ambas. A rejeição remove o pedido e o perfil; se a conta já tiver dados operacionais associados, a eliminação é recusada para preservar o histórico.
 
-Administradores veem todos os trabalhos; colaboradores veem trabalhos operacionais, excluindo os estados `Em Avaliação`, `Concluído` e `Entregue`; clientes veem apenas trabalhos associados ao seu próprio perfil, incluindo o histórico. As operações de escrita nos trabalhos e a delegação de outras páginas ainda não estão implementadas.
+Administradores veem todos os trabalhos; colaboradores veem trabalhos operacionais, excluindo os estados de conclusão e cancelamento; clientes veem apenas trabalhos associados ao seu próprio perfil, incluindo o histórico. Os templates de etapas ativos e inativos são copiados para os novos trabalhos do respetivo tipo.
+
+As fotografias são armazenadas no sistema de ficheiros local, por omissão em `media/`. Configura `MEDIA_ROOT` para apontar para um volume persistente no ambiente onde o back office é executado; o diretório `media/` está excluído do Git.
 
 A permissão atualmente disponível é `rececao_trabalhos`, gerida na página Permissões. O identificador `{id}` da rota de permissões é o `utilizador_id` do perfil de colaborador.
 

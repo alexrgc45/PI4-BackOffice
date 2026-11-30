@@ -1,9 +1,11 @@
 from datetime import datetime, timezone as datetime_timezone
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from django.contrib.auth.hashers import check_password, make_password
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone as django_timezone
 from rest_framework.test import APIClient
 
@@ -15,6 +17,8 @@ from .models import (
     Convite,
     EtapaTrabalho,
     Encomenda,
+    Ficheiro,
+    Material,
     Mensagem,
     Notificacao,
     Nota,
@@ -25,6 +29,7 @@ from .models import (
     TemplateEtapa,
     TipoTrabalho,
     Trabalho,
+    TrabalhoMaterial,
     Utilizador,
 )
 
@@ -58,6 +63,20 @@ class DashboardTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Todos os trabalhos")
         self.assertContains(response, "/static/js/admin-work-list.js")
+
+    def test_admin_work_detail_page_loads(self):
+        response = self.client.get("/trabalhos/123/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Resumo do trabalho")
+        self.assertContains(response, "/static/js/admin-work-detail.js")
+        self.assertContains(response, "Execução")
+        self.assertContains(response, "Notas de execução")
+        self.assertContains(response, "Odontograma")
+        self.assertContains(response, "Por definir")
+        self.assertContains(response, 'id="execution-start-stage-button"')
+        self.assertContains(response, 'id="execution-start-stage"')
+        self.assertContains(response, 'id="execution-start-collaborator"')
 
     def test_admin_reception_page_loads(self):
         response = self.client.get("/rececao-trabalhos/")
@@ -256,8 +275,11 @@ class WorkAccessApiTests(TransactionTestCase):
         TemplateEtapa,
         Encomenda,
         Trabalho,
+        Material,
+        TrabalhoMaterial,
         EtapaTrabalho,
         RegistoEtapa,
+        Ficheiro,
         Nota,
         Mensagem,
         Auditoria,
@@ -280,6 +302,7 @@ class WorkAccessApiTests(TransactionTestCase):
 
     def setUp(self):
         Notificacao.objects.all().delete()
+        Ficheiro.objects.all().delete()
         Auditoria.objects.all().delete()
         Mensagem.objects.all().delete()
         Nota.objects.all().delete()
@@ -290,8 +313,10 @@ class WorkAccessApiTests(TransactionTestCase):
         RegistoUtilizador.objects.all().delete()
         Convite.objects.all().delete()
         PermissaoColaborador.objects.all().delete()
+        TrabalhoMaterial.objects.all().delete()
         Trabalho.objects.all().delete()
         Encomenda.objects.all().delete()
+        Material.objects.all().delete()
         Cliente.objects.all().delete()
         Colaborador.objects.all().delete()
         Administrador.objects.all().delete()
@@ -777,7 +802,7 @@ class WorkAccessApiTests(TransactionTestCase):
             },
         )
         self.assertTrue(
-            all(stage.estado == "Por Iniciar" and stage.ativa for stage in stages)
+            all(stage.estado == "pendente" and stage.ativa for stage in stages)
         )
         self.assertFalse(
             EtapaTrabalho.objects.filter(
@@ -785,6 +810,398 @@ class WorkAccessApiTests(TransactionTestCase):
                 trabalho=self.completed_work,
             ).exists()
         )
+
+    def test_new_work_receives_the_configured_stage_templates(self):
+        self.create_template_stage("Moldagem", 1)
+        self.api.force_authenticate(user=self.admin)
+
+        response = self.api.post(
+            "/api/v1/trabalhos/criar/",
+            {
+                "client_id": self.client_one.pk,
+                "work_type": self.work_type.nome,
+                "patient_name": "Paciente novo",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        stage = EtapaTrabalho.objects.get(trabalho_id=response.data["id"])
+        self.assertEqual(stage.nome, "Moldagem")
+        self.assertEqual(stage.estado, "pendente")
+        self.assertTrue(stage.ativa)
+
+    def test_staff_can_read_execution_and_administrator_can_assign_stage(self):
+        template = self.create_template_stage("Acabamento", 1)
+        stage = self.create_work_stage(
+            self.client_work,
+            template,
+            "Acabamento",
+            1,
+            state="pendente",
+        )
+        self.api.force_authenticate(user=self.admin)
+
+        execution_response = self.api.get(
+            f"/api/v1/trabalhos/{self.client_work.pk}/execucao/"
+        )
+        self.assertEqual(execution_response.status_code, 200)
+        self.assertEqual(execution_response.data["etapas"][0]["estado"], "pendente")
+        self.assertEqual(execution_response.data["etapas"][0]["responsavel_id"], None)
+
+        assignment_response = self.api.post(
+            f"/api/v1/trabalhos/{self.client_work.pk}/execucao/etapa/",
+            {
+                "acao": "atribuir",
+                "etapa_id": stage.pk,
+                "colaborador_id": self.collaborator.pk,
+            },
+            format="json",
+        )
+        self.assertEqual(assignment_response.status_code, 200)
+        stage.refresh_from_db()
+        self.assertEqual(stage.estado, "em_progresso")
+        self.assertEqual(
+            RegistoEtapa.objects.get(etapa_trabalho=stage).colaborador_id,
+            self.collaborator.pk,
+        )
+        self.assertEqual(
+            Auditoria.objects.filter(
+                trabalho=self.client_work,
+                entidade="etapa_trabalho",
+                entidade_id=stage.pk,
+                acao="atualizar",
+            ).count(),
+            1,
+        )
+
+        self.api.force_authenticate(user=self.collaborator)
+        collaborator_execution = self.api.get(
+            f"/api/v1/trabalhos/{self.client_work.pk}/execucao/"
+        )
+        self.assertEqual(collaborator_execution.status_code, 200)
+        self.assertEqual(
+            collaborator_execution.data["etapa_atual"]["responsavel_id"],
+            self.collaborator.pk,
+        )
+
+    def test_administrator_can_select_a_template_stage_and_assign_its_collaborator(self):
+        template = self.create_template_stage("Acabamento", 1)
+        url = f"/api/v1/trabalhos/{self.client_work.pk}/execucao/etapa/"
+        self.api.force_authenticate(user=self.admin)
+
+        execution_response = self.api.get(
+            f"/api/v1/trabalhos/{self.client_work.pk}/execucao/"
+        )
+        self.assertEqual(
+            execution_response.data["etapas_modelo_disponiveis"][0]["id"],
+            template.pk,
+        )
+        response = self.api.post(
+            url,
+            {
+                "acao": "atribuir",
+                "template_etapa_id": template.pk,
+                "colaborador_id": self.collaborator.pk,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        stage = EtapaTrabalho.objects.get(
+            trabalho=self.client_work,
+            template_etapa=template,
+        )
+        self.assertEqual(stage.estado, "em_progresso")
+        self.assertEqual(
+            RegistoEtapa.objects.get(etapa_trabalho=stage).colaborador_id,
+            self.collaborator.pk,
+        )
+
+    def test_administrator_can_create_a_work_specific_stage_and_assign_it(self):
+        url = f"/api/v1/trabalhos/{self.client_work.pk}/execucao/etapa/"
+        self.api.force_authenticate(user=self.admin)
+
+        execution_response = self.api.get(
+            f"/api/v1/trabalhos/{self.client_work.pk}/execucao/"
+        )
+        self.assertEqual(execution_response.data["etapas"], [])
+        self.assertEqual(execution_response.data["etapas_modelo_disponiveis"], [])
+
+        response = self.api.post(
+            url,
+            {
+                "acao": "atribuir",
+                "etapa_nome": "Acabamento personalizado",
+                "colaborador_id": self.collaborator.pk,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        stage = EtapaTrabalho.objects.get(trabalho=self.client_work)
+        self.assertIsNone(stage.template_etapa_id)
+        self.assertEqual(stage.nome, "Acabamento personalizado")
+        self.assertEqual(stage.ordem, 1)
+        self.assertEqual(stage.estado, "em_progresso")
+        self.assertEqual(
+            RegistoEtapa.objects.get(etapa_trabalho=stage).colaborador_id,
+            self.collaborator.pk,
+        )
+
+    def test_collaborator_cannot_create_a_work_specific_stage(self):
+        self.api.force_authenticate(user=self.collaborator)
+
+        response = self.api.post(
+            f"/api/v1/trabalhos/{self.client_work.pk}/execucao/etapa/",
+            {"acao": "assumir", "etapa_nome": "Etapa exclusiva"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(EtapaTrabalho.objects.filter(trabalho=self.client_work).exists())
+
+    def test_collaborator_can_select_and_assume_a_template_stage(self):
+        template = self.create_template_stage("Moldagem", 1)
+        self.api.force_authenticate(user=self.collaborator)
+
+        response = self.api.post(
+            f"/api/v1/trabalhos/{self.client_work.pk}/execucao/etapa/",
+            {"acao": "assumir", "template_etapa_id": template.pk},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        stage = EtapaTrabalho.objects.get(
+            trabalho=self.client_work,
+            template_etapa=template,
+        )
+        self.assertEqual(stage.estado, "em_progresso")
+        self.assertEqual(
+            RegistoEtapa.objects.get(etapa_trabalho=stage).colaborador_id,
+            self.collaborator.pk,
+        )
+
+    def test_collaborator_cannot_access_closed_work_execution(self):
+        self.api.force_authenticate(user=self.collaborator)
+
+        response = self.api.get(
+            f"/api/v1/trabalhos/{self.completed_work.pk}/execucao/"
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_collaborator_can_assume_and_complete_with_an_unordered_next_stage(self):
+        first_template = self.create_template_stage("Moldagem", 1)
+        next_template = self.create_template_stage("Acabamento", 2)
+        first_stage = self.create_work_stage(
+            self.client_work,
+            first_template,
+            "Moldagem",
+            1,
+            state="pendente",
+        )
+        next_stage = self.create_work_stage(
+            self.client_work,
+            next_template,
+            "Acabamento",
+            2,
+            state="pendente",
+        )
+        self.api.force_authenticate(user=self.collaborator)
+        url = f"/api/v1/trabalhos/{self.client_work.pk}/execucao/etapa/"
+
+        claim_response = self.api.post(
+            url,
+            {"acao": "assumir", "etapa_id": first_stage.pk},
+            format="json",
+        )
+        self.assertEqual(claim_response.status_code, 200)
+
+        complete_response = self.api.post(
+            url,
+            {
+                "acao": "concluir",
+                "etapa_id": first_stage.pk,
+                "etapa_seguinte_id": next_stage.pk,
+                "colaborador_seguinte_id": self.collaborator.pk,
+            },
+            format="json",
+        )
+        self.assertEqual(complete_response.status_code, 200)
+        first_stage.refresh_from_db()
+        next_stage.refresh_from_db()
+        self.client_work.refresh_from_db()
+        self.assertEqual(first_stage.estado, "concluida")
+        self.assertEqual(next_stage.estado, "em_progresso")
+        self.assertEqual(self.client_work.estado, "em_progresso")
+        self.assertEqual(
+            list(
+                RegistoEtapa.objects.filter(etapa_trabalho=first_stage)
+                .values_list("resultado", flat=True)
+            ),
+            ["concluido"],
+        )
+        self.assertEqual(
+            list(
+                RegistoEtapa.objects.filter(etapa_trabalho=next_stage)
+                .values_list("resultado", flat=True)
+            ),
+            ["encaminhado"],
+        )
+
+    def test_standby_and_reopen_keep_stage_open_without_responsible(self):
+        template = self.create_template_stage("Polimento", 1)
+        stage = self.create_work_stage(
+            self.client_work,
+            template,
+            "Polimento",
+            1,
+            state="pendente",
+        )
+        url = f"/api/v1/trabalhos/{self.client_work.pk}/execucao/etapa/"
+        self.api.force_authenticate(user=self.admin)
+        self.assertEqual(
+            self.api.post(
+                url,
+                {
+                    "acao": "atribuir",
+                    "etapa_id": stage.pk,
+                    "colaborador_id": self.collaborator.pk,
+                },
+                format="json",
+            ).status_code,
+            200,
+        )
+
+        self.api.force_authenticate(user=self.collaborator)
+        standby_response = self.api.post(
+            url,
+            {
+                "acao": "standby",
+                "etapa_id": stage.pk,
+                "justificacao": "A aguardar material",
+            },
+            format="json",
+        )
+        self.assertEqual(standby_response.status_code, 200)
+        stage.refresh_from_db()
+        self.client_work.refresh_from_db()
+        self.assertEqual(stage.estado, "standby")
+        self.assertEqual(self.client_work.estado, "standby")
+
+        reopen_response = self.api.post(
+            url,
+            {"acao": "cancelar", "etapa_id": stage.pk},
+            format="json",
+        )
+        self.assertEqual(reopen_response.status_code, 200)
+        stage.refresh_from_db()
+        self.client_work.refresh_from_db()
+        self.assertEqual(stage.estado, "pendente")
+        self.assertEqual(self.client_work.estado, "em_progresso")
+        self.assertEqual(
+            RegistoEtapa.objects.get(etapa_trabalho=stage).resultado,
+            "standby",
+        )
+        self.assertTrue(
+            Auditoria.objects.filter(
+                trabalho=self.client_work,
+                entidade_id=stage.pk,
+                detalhes__acao="cancelar",
+            ).exists()
+        )
+        execution_response = self.api.get(
+            f"/api/v1/trabalhos/{self.client_work.pk}/execucao/"
+        )
+        self.assertIsNone(execution_response.data["etapas"][0]["responsavel_id"])
+
+    def test_only_assigned_collaborator_can_update_stage(self):
+        template = self.create_template_stage("Moldagem", 1)
+        stage = self.create_work_stage(
+            self.client_work,
+            template,
+            "Moldagem",
+            1,
+            state="pendente",
+        )
+        other_user = self.create_user("outro-tecnico@example.com")
+        Colaborador.objects.create(
+            utilizador=other_user,
+            nome="Outro técnico",
+            ativo=True,
+        )
+        self.api.force_authenticate(user=self.admin)
+        self.api.post(
+            f"/api/v1/trabalhos/{self.client_work.pk}/execucao/etapa/",
+            {
+                "acao": "atribuir",
+                "etapa_id": stage.pk,
+                "colaborador_id": self.collaborator.pk,
+            },
+            format="json",
+        )
+
+        self.api.force_authenticate(user=other_user)
+        response = self.api.post(
+            f"/api/v1/trabalhos/{self.client_work.pk}/execucao/etapa/",
+            {"acao": "cancelar", "etapa_id": stage.pk},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403)
+        stage.refresh_from_db()
+        self.assertEqual(stage.estado, "em_progresso")
+
+    def test_notes_are_persisted_as_internal(self):
+        self.api.force_authenticate(user=self.collaborator)
+
+        response = self.api.post(
+            f"/api/v1/trabalhos/{self.client_work.pk}/execucao/",
+            {
+                "conteudo": "Verificar o ajuste da peça.",
+                "visivel_cliente": True,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertFalse(response.data["visivel_cliente"])
+        self.assertTrue(
+            Nota.objects.filter(
+                trabalho=self.client_work,
+                autor=self.collaborator,
+                conteudo="Verificar o ajuste da peça.",
+                visivel_cliente=False,
+            ).exists()
+        )
+
+    def test_photograph_upload_is_stored_locally_and_downloaded_authenticated(self):
+        image_bytes = b"\x89PNG\r\n\x1a\nPNG content"
+        self.api.force_authenticate(user=self.admin)
+
+        with TemporaryDirectory() as media_root:
+            with override_settings(MEDIA_ROOT=media_root):
+                upload_response = self.api.post(
+                    f"/api/v1/trabalhos/{self.client_work.pk}/ficheiros/",
+                    {
+                        "ficheiro": SimpleUploadedFile(
+                            "ajuste.png",
+                            image_bytes,
+                            content_type="image/png",
+                        )
+                    },
+                    format="multipart",
+                )
+                self.assertEqual(upload_response.status_code, 201)
+                file_record = Ficheiro.objects.get(pk=upload_response.data["id"])
+                self.assertEqual(file_record.categoria, "fotografia")
+                self.assertEqual(file_record.tamanho_bytes, len(image_bytes))
+
+                download_response = self.api.get(upload_response.data["url"])
+                self.assertEqual(download_response.status_code, 200)
+                self.assertEqual(b"".join(download_response.streaming_content), image_bytes)
+                download_response.close()
 
     def test_stage_edits_propagate_only_to_open_work_and_preserve_progress(self):
         template = self.create_template_stage("Acabamento", 1)

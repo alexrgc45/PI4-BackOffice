@@ -8,105 +8,103 @@
 <section id="overview">
     <section class="page-heading">
         <div>
-            <p class="eyebrow">PAINEL DE CONTROLO</p>
-            <h1>Visão geral</h1>
-            <p class="page-subtitle">Acompanhe o ritmo do laboratório e os próximos prazos.</p>
+            <h1 id="dashboard-greeting">Bom dia.</h1>
+            <p class="page-subtitle" id="dashboard-subtitle">Existem trabalhos ativos nos dados do laboratório.</p>
         </div>
-        <p class="today-date" id="today-date"></p>
+        <a href="{% url 'core:create_work' %}" class="create-work-button">
+            <span aria-hidden="true">+</span>
+            Criar trabalho em nome de cliente
+        </a>
     </section>
 
     <section class="metric-grid" aria-label="Resumo do laboratório">
         <article class="metric-card metric-highlight">
             <div class="metric-card-top">
-                <span class="metric-label">Por aceitar</span>
+                <span class="metric-label">Pedidos Pendentes</span>
                 <span class="metric-index">01</span>
             </div>
-            <p class="metric-value" id="metric-pending">—</p>
-            <p class="metric-caption">Pedidos na receção</p>
+            <div class="metric-body">
+                <p class="metric-value" id="metric-pending">—</p>
+                <p class="metric-caption" id="metric-pending-caption">Atualizado em tempo real</p>
+            </div>
         </article>
-        <article class="metric-card">
+        <article class="metric-card metric-processing">
             <div class="metric-card-top">
-                <span class="metric-label">Em produção</span>
+                <span class="metric-label">Em Processamento</span>
                 <span class="metric-index">02</span>
             </div>
-            <p class="metric-value" id="metric-production">—</p>
-            <p class="metric-caption">Trabalhos em curso</p>
+            <div class="metric-body">
+                <p class="metric-value" id="metric-production">—</p>
+                <p class="metric-caption" id="metric-production-caption">Atualizado em tempo real</p>
+            </div>
         </article>
-        <article class="metric-card">
+        <article class="metric-card metric-waiting">
             <div class="metric-card-top">
-                <span class="metric-label">Em standby</span>
+                <span class="metric-label">Em Espera</span>
                 <span class="metric-index">03</span>
             </div>
-            <p class="metric-value" id="metric-standby">—</p>
-            <p class="metric-caption">A aguardar seguimento</p>
+            <div class="metric-body">
+                <p class="metric-value" id="metric-standby">—</p>
+                <p class="metric-caption" id="metric-waiting-caption">Atualizado em tempo real</p>
+            </div>
         </article>
-        <article class="metric-card">
+        <article class="metric-card metric-completed">
             <div class="metric-card-top">
                 <span class="metric-label">Concluídos</span>
                 <span class="metric-index">04</span>
             </div>
-            <p class="metric-value" id="metric-completed">—</p>
-            <p class="metric-caption">Trabalhos finalizados</p>
+            <div class="metric-body">
+                <p class="metric-value" id="metric-completed">—</p>
+                <p class="metric-caption" id="metric-completed-caption">Atualizado em tempo real</p>
+            </div>
         </article>
     </section>
 
-    <p class="dashboard-status" id="dashboard-status" role="status" aria-live="polite">
-        A carregar dados do laboratório…
-    </p>
+    <p class="dashboard-status" id="dashboard-status" role="status" aria-live="polite">A carregar dados do laboratório…</p>
 
-    <div class="dashboard-grid">
-        <section class="panel work-panel" id="trabalhos" aria-labelledby="work-heading">
+    <div class="dashboard-stack">
+        <section class="panel priority-panel" id="trabalhos" aria-labelledby="work-heading">
             <div class="panel-heading">
                 <div>
-                    <p class="eyebrow">PRAZOS DO LABORATÓRIO</p>
+                    <span class="priority-heading-icon" aria-hidden="true">▲</span>
                     <h2 id="work-heading">Prazos prioritários</h2>
                 </div>
-                <span class="panel-count" id="work-count">— trabalhos</span>
             </div>
-            <div class="table-responsive">
-                <table class="table work-table">
+            <div class="priority-list" id="priority-list">
+                <p class="table-placeholder">A carregar trabalhos…</p>
+            </div>
+        </section>
+
+        <section class="panel flow-panel" id="fluxo" aria-labelledby="flow-heading">
+            <div class="panel-heading flow-heading">
+                <div>
+                    <h2 id="flow-heading">Fluxo de pedidos</h2>
+                    <p>Arraste os trabalhos para atualizar o estado</p>
+                </div>
+                <div class="view-switch" aria-label="Modo de apresentação">
+                    <button class="view-switch-button active" type="button">Lista</button>
+                    <button class="view-switch-button" type="button" disabled>Kanban</button>
+                </div>
+            </div>
+            <div class="table-responsive flow-table-wrap">
+                <table class="table work-table flow-table">
                     <thead>
                         <tr>
-                            <th scope="col">Trabalho</th>
-                            <th scope="col">Paciente</th>
-                            <th scope="col">Tipo</th>
-                            <th scope="col">Estado</th>
+                            <th scope="col">Pedido · Paciente</th>
+                            <th scope="col">Tipo de trabalho</th>
+                            <th scope="col">Médico</th>
+                            <th scope="col">Estado geral</th>
                             <th scope="col">Prazo</th>
+                            <th scope="col"><span class="visually-hidden">Abrir</span></th>
                         </tr>
                     </thead>
-                    <tbody id="work-rows">
+                    <tbody id="flow-rows">
                         <tr><td class="table-placeholder" colspan="5">A carregar trabalhos…</td></tr>
                     </tbody>
                 </table>
             </div>
-            <div class="panel-footer">
-                <span id="work-summary">Os trabalhos são carregados através da API.</span>
-                <a href="{% url 'core:work_list' %}" class="text-link">Ver trabalhos <span aria-hidden="true">→</span></a>
-            </div>
-        </section>
-
-        <section class="panel reception-panel" id="rececao" aria-labelledby="reception-heading">
-            <div class="panel-heading">
-                <div>
-                    <p class="eyebrow">ENTRADA DE PEDIDOS</p>
-                    <h2 id="reception-heading">Receção de trabalhos</h2>
-                </div>
-                <span class="reception-indicator" aria-hidden="true"></span>
-            </div>
-            <div id="reception-list" class="reception-list">
-                <p class="table-placeholder">A carregar pedidos…</p>
-            </div>
-            <div class="panel-footer">
-                <span id="reception-summary">Pedidos que aguardam análise.</span>
-                <a href="{% url 'core:reception_work_list' %}" class="text-link">Ver pedidos <span aria-hidden="true">→</span></a>
-            </div>
         </section>
     </div>
-
-    <section class="priority-strip" aria-label="Nota sobre os dados">
-        <span class="priority-mark" aria-hidden="true">i</span>
-        <p>Os indicadores são atualizados a partir dos registos existentes no sistema.</p>
-    </section>
 </section>
 {% endblock %}
 

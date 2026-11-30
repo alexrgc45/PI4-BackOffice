@@ -1,6 +1,23 @@
 from rest_framework.permissions import BasePermission
 
-from .roles import ADMINISTRATOR, get_user_role, user_has_permission
+from core.models import Colaborador
+
+from .roles import ADMINISTRATOR, COLLABORATOR, get_user_role, user_has_permission
+
+
+class IsLaboratoryStaff(BasePermission):
+    message = "A conta não tem permissões de equipa do laboratório."
+
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            return False
+        role = get_user_role(request.user)
+        if role == ADMINISTRATOR:
+            return True
+        return role == COLLABORATOR and Colaborador.objects.filter(
+            utilizador_id=request.user.pk,
+            ativo=True,
+        ).exists()
 
 
 class HasLaboratoryProfile(BasePermission):
