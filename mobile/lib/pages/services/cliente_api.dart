@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -82,6 +83,100 @@ class Trabalho {
       dataFinalizacao: _lerData(json['data_finalizacao']),
     );
   }
+}
+
+/// Notas e ficheiros que a clínica partilhou com o cliente deste trabalho.
+class ConteudoPartilhado {
+  const ConteudoPartilhado({required this.notas, required this.ficheiros});
+
+  final List<NotaPartilhada> notas;
+  final List<FicheiroPartilhado> ficheiros;
+
+  factory ConteudoPartilhado.fromJson(Map<String, dynamic> json) {
+    return ConteudoPartilhado(
+      notas: _lerListaObjetos(json['notas'])
+          .map(NotaPartilhada.fromJson)
+          .toList(),
+      ficheiros: _lerListaObjetos(json['ficheiros'])
+          .map(FicheiroPartilhado.fromJson)
+          .toList(),
+    );
+  }
+}
+
+class NotaPartilhada {
+  const NotaPartilhada({
+    required this.id,
+    required this.conteudo,
+    required this.autor,
+    required this.criadaEm,
+  });
+
+  final int id;
+  final String conteudo;
+  final String? autor;
+  final DateTime? criadaEm;
+
+  factory NotaPartilhada.fromJson(Map<String, dynamic> json) {
+    final id = _lerInteiro(json['id']);
+    if (id == null) {
+      throw const AuthApiException('A API devolveu uma nota inválida.');
+    }
+    return NotaPartilhada(
+      id: id,
+      conteudo: _lerTexto(json['conteudo']) ?? '',
+      autor: _lerTexto(json['autor']),
+      criadaEm: _lerData(json['criada_em']),
+    );
+  }
+}
+
+class FicheiroPartilhado {
+  const FicheiroPartilhado({
+    required this.id,
+    required this.nome,
+    required this.categoria,
+    required this.tipoMime,
+    required this.tamanhoBytes,
+    required this.autor,
+    required this.enviadoEm,
+  });
+
+  final int id;
+  final String nome;
+  final String? categoria;
+  final String tipoMime;
+  final int? tamanhoBytes;
+  final String? autor;
+  final DateTime? enviadoEm;
+
+  factory FicheiroPartilhado.fromJson(Map<String, dynamic> json) {
+    final id = _lerInteiro(json['id']);
+    if (id == null) {
+      throw const AuthApiException('A API devolveu um ficheiro inválido.');
+    }
+    return FicheiroPartilhado(
+      id: id,
+      nome: _lerTexto(json['nome']) ?? 'Ficheiro',
+      categoria: _lerTexto(json['categoria']),
+      tipoMime: _lerTexto(json['tipo_mime']) ?? 'application/octet-stream',
+      tamanhoBytes: _lerInteiro(json['tamanho_bytes']),
+      autor: _lerTexto(json['autor']),
+      enviadoEm: _lerData(json['enviado_em']),
+    );
+  }
+}
+
+List<Map<String, dynamic>> _lerListaObjetos(Object? valor) {
+  if (valor is! List) {
+    throw const AuthApiException('A API devolveu uma resposta inválida.');
+  }
+  return valor.map((item) {
+    if (item is! Map<String, dynamic>) {
+      throw const AuthApiException('A API devolveu uma resposta inválida.');
+    }
+    return item;
+  }).toList();
 }
 
 /// Uma notificação do cliente, tal como devolvida por GET notificacoes/.
@@ -178,6 +273,29 @@ class ClienteApi {
       _client.get(_endpoint('trabalhos/$id/'), headers: _headers()),
     );
     return Trabalho.fromJson(_lerObjeto(response));
+  }
+
+  /// GET trabalhos/{id}/partilhado/ — conteúdo disponibilizado pela clínica.
+  Future<ConteudoPartilhado> obterConteudoPartilhado(int trabalhoId) async {
+    final response = await _send(
+      _client.get(
+        _endpoint('trabalhos/$trabalhoId/partilhado/'),
+        headers: _headers(),
+      ),
+    );
+    return ConteudoPartilhado.fromJson(_lerObjeto(response));
+  }
+
+  /// Transfere um ficheiro partilhado, autenticando o cliente proprietário.
+  Future<Uint8List> transferirFicheiro(int trabalhoId, int ficheiroId) async {
+    final response = await _send(
+      _client.get(
+        _endpoint('trabalhos/$trabalhoId/ficheiros/$ficheiroId/download/'),
+        headers: _headers(),
+      ),
+    );
+    _verificarEstado(response);
+    return response.bodyBytes;
   }
 
   /// GET notificacoes/ — notificações do cliente autenticado.

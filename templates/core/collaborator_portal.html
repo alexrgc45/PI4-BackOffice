@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Execução e etapas | Laboratório{% endblock %}
+{% block body_class %}role-portal-page collaborator-portal-page{% endblock %}
+
+{% block body %}
+<div class="role-portal-shell">
+    <aside class="portal-sidebar">
+        <a class="portal-brand" href="{% url 'core:collaborator_portal' %}">
+            <span class="portal-brand-mark" aria-hidden="true">D</span>
+            <span><strong>CATARINA DOMINGOS</strong><small>LABORATÓRIO · PRÓTESE DENTÁRIA</small></span>
+        </a>
+        <div class="portal-role-badge"><span aria-hidden="true">◈</span><span id="staff-role-name">COLABORADOR</span></div>
+        <nav class="portal-sidebar-nav" aria-label="Navegação do colaborador">
+            <button type="button" class="portal-nav-item active" data-staff-view-button="available">
+                <span aria-hidden="true">▦</span> Trabalho Disponível
+            </button>
+            <button type="button" class="portal-nav-item" data-staff-view-button="completed">
+                <span aria-hidden="true">▤</span> Trabalhos Realizados
+            </button>
+            <button type="button" class="portal-nav-item" data-staff-view-button="notes">
+                <span aria-hidden="true">▱</span> Notas da Equipa
+            </button>
+        </nav>
+        <div class="portal-sidebar-bottom">
+            <div class="portal-user-card">
+                <span class="portal-avatar" id="staff-avatar">CO</span>
+                <span><strong id="staff-user-name">A carregar…</strong><small id="staff-user-email"> </small></span>
+            </div>
+            <button class="portal-logout" id="staff-logout" type="button">↗ <span>Terminar sessão</span></button>
+            <small class="portal-footer-note">TECNOLOGIAS E DESIGN<br>DE MULTIMÉDIA · PI4</small>
+        </div>
+    </aside>
+
+    <main class="role-portal-main" id="staff-portal">
+        <header class="portal-topbar">
+            <div><p class="portal-kicker">BACKOFFICE / EXECUÇÃO E ETAPAS</p><h1 id="staff-page-title">Execução e etapas</h1></div>
+            <button class="portal-refresh" id="staff-refresh" type="button">Atualizar</button>
+        </header>
+        <div class="portal-content">
+            <p class="portal-notice" id="staff-notice" role="status" aria-live="polite">A carregar trabalhos…</p>
+            <section class="portal-stat-banner">
+                <span class="portal-live-dot" aria-hidden="true"></span>
+                <div><strong id="staff-visible-count">— trabalhos visíveis</strong><small>Todos os trabalhos operacionais · ações limitadas ao responsável</small></div>
+                <div class="portal-active-user"><span class="portal-avatar" id="staff-avatar-banner">CO</span><span><small>Colaborador ativo</small><strong id="staff-banner-name"> </strong></span></div>
+            </section>
+
+            <section class="staff-workspace" data-staff-view="available">
+                <div class="staff-work-list-card">
+                    <div class="portal-card-heading"><div><h2>Todos os trabalhos operacionais</h2><p>Consulta qualquer trabalho; atua apenas nos que estão livres ou atribuídos a ti.</p></div></div>
+                    <div class="staff-work-list" id="staff-work-list"></div>
+                </div>
+                <article class="staff-work-detail" id="staff-work-detail">
+                    <div class="portal-empty-state">Seleciona um trabalho para consultar as etapas e os dados.</div>
+                </article>
+            </section>
+
+            <section class="staff-workspace" data-staff-view="completed" hidden>
+                <div class="staff-work-list-card">
+                    <div class="portal-card-heading"><div><h2>Trabalhos realizados</h2><p>Trabalhos concluídos em que participaste.</p></div></div>
+                    <div class="staff-work-list" id="staff-completed-list"></div>
+                </div>
+                <article class="staff-work-detail" id="staff-completed-detail">
+                    <div class="portal-empty-state">Seleciona um trabalho realizado para consultar o respetivo histórico.</div>
+                </article>
+            </section>
+
+            <section class="staff-notes-view" data-staff-view="notes" hidden>
+                <div class="staff-work-list-card">
+                    <div class="portal-card-heading"><div><h2>Notas da equipa</h2><p>Notas internas associadas aos trabalhos operacionais.</p></div></div>
+                    <div class="staff-work-list" id="staff-notes-work-list"></div>
+                </div>
+                <article class="staff-work-detail" id="staff-team-notes">
+                    <div class="portal-empty-state">Seleciona um trabalho para consultar as notas internas.</div>
+                </article>
+            </section>
+        </div>
+    </main>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="{% static 'js/collaborator-portal.js' %}?v=20261203-0001"></script>
+{% endblock %}

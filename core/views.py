@@ -9,6 +9,22 @@ def login_page(request):
     return render(request, "core/login.html")
 
 
+def collaborator_portal(request):
+    return render(request, "core/collaborator_portal.html")
+
+
+def client_portal(request):
+    return render(request, "core/client_portal.html")
+
+
+def admin_messages(request):
+    return render(
+        request,
+        "core/admin_messages.html",
+        {"active_page": "messages"},
+    )
+
+
 def dashboard(request):
     return render(
         request,

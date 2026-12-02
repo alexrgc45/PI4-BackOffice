@@ -37,18 +37,24 @@
                 role="tab" aria-selected="false" aria-controls="work-panel-summary">Resumo</button>
         <button class="work-detail-tab active" id="work-tab-execution" type="button"
                 role="tab" aria-selected="true" aria-controls="work-panel-execution">Execução</button>
-        <button class="work-detail-tab" type="button" role="tab" aria-selected="false"
-                disabled title="Disponível mais tarde">Dados</button>
-        <button class="work-detail-tab" type="button" role="tab" aria-selected="false"
-                disabled title="Disponível mais tarde">Itens</button>
-        <button class="work-detail-tab" type="button" role="tab" aria-selected="false"
-                disabled title="Disponível mais tarde">Odontograma</button>
-        <button class="work-detail-tab" type="button" role="tab" aria-selected="false"
-                disabled title="Disponível mais tarde">Etapas</button>
-        <button class="work-detail-tab" type="button" role="tab" aria-selected="false"
-                disabled title="Disponível mais tarde">Notas e ficheiros</button>
-        <button class="work-detail-tab" type="button" role="tab" aria-selected="false"
-                disabled title="Disponível mais tarde">Histórico</button>
+        <button class="work-detail-tab" id="work-tab-data" type="button"
+                role="tab" aria-selected="false" aria-controls="work-panel-data">Dados</button>
+        <button class="work-detail-tab" id="work-tab-items" type="button"
+                role="tab" aria-selected="false" aria-controls="work-panel-items">Itens</button>
+        <button class="work-detail-tab" id="work-tab-odontogram" type="button"
+                role="tab" aria-selected="false" aria-controls="work-panel-odontogram">
+            Odontograma
+        </button>
+        <button class="work-detail-tab" id="work-tab-stages" type="button"
+                role="tab" aria-selected="false" aria-controls="work-panel-stages">Etapas</button>
+        <button class="work-detail-tab" id="work-tab-content" type="button"
+                role="tab" aria-selected="false" aria-controls="work-panel-content">
+            Notas e ficheiros
+        </button>
+        <button class="work-detail-tab" id="work-tab-history" type="button"
+                role="tab" aria-selected="false" aria-controls="work-panel-history">
+            Histórico
+        </button>
     </nav>
 
     <p class="work-detail-status" id="work-detail-loading" role="status" aria-live="polite">
@@ -121,6 +127,182 @@
                 </dl>
             </aside>
         </div>
+    </section>
+
+    <section class="work-detail-tab-panel" id="work-panel-data" role="tabpanel"
+             aria-labelledby="work-tab-data" hidden>
+        <section class="panel work-data-panel" aria-labelledby="work-data-heading">
+            <header class="work-data-heading">
+                <p class="eyebrow">INFORMAÇÃO REGISTADA</p>
+                <h2 id="work-data-heading">Paciente e entidade responsável</h2>
+                <p>Dados associados a este trabalho.</p>
+            </header>
+            <div class="work-data-content">
+                <dl class="work-data-grid">
+                    <div class="work-data-field">
+                        <dt>Paciente</dt>
+                        <dd id="work-data-patient">—</dd>
+                    </div>
+                    <div class="work-data-field">
+                        <dt>Sexo / idade</dt>
+                        <dd id="work-data-demographics">—</dd>
+                    </div>
+                    <div class="work-data-field">
+                        <dt>Cliente / faturação</dt>
+                        <dd id="work-data-client">—</dd>
+                    </div>
+                    <div class="work-data-field">
+                        <dt>Médico responsável</dt>
+                        <dd id="work-data-doctor">—</dd>
+                    </div>
+                    <div class="work-data-field">
+                        <dt>Referência</dt>
+                        <dd id="work-data-reference">—</dd>
+                    </div>
+                    <div class="work-data-field">
+                        <dt>Criado em</dt>
+                        <dd id="work-data-created">—</dd>
+                    </div>
+                </dl>
+                <aside class="panel work-consultation-panel work-data-consultation"
+                       aria-labelledby="work-data-consultation-heading">
+                    <p class="eyebrow">ACOMPANHAMENTO</p>
+                    <h2 id="work-data-consultation-heading">Próxima consulta</h2>
+                    <p class="work-consultation-date" id="work-data-consultation">—</p>
+                    <p class="work-consultation-caption">
+                        Data associada ao acompanhamento deste trabalho.
+                    </p>
+                </aside>
+            </div>
+        </section>
+    </section>
+
+    <section class="work-detail-tab-panel" id="work-panel-items" role="tabpanel"
+             aria-labelledby="work-tab-items" hidden>
+        <section class="panel work-items-panel" aria-labelledby="work-items-heading">
+            <header class="work-items-heading">
+                <p class="eyebrow">ITENS DO TRABALHO</p>
+                <h2 id="work-items-heading">Itens e materiais do trabalho</h2>
+                <p id="work-items-summary">A carregar itens e materiais…</p>
+            </header>
+            <div class="work-items-content">
+                <ol class="work-items-list" id="work-items-list"></ol>
+                <p class="work-items-empty" id="work-items-empty" hidden>
+                    Não existem itens dentários registados para este trabalho.
+                </p>
+                <section class="work-materials-section" aria-labelledby="work-materials-heading">
+                    <h3 id="work-materials-heading">Materiais</h3>
+                    <ul class="work-materials-list" id="work-materials-list"></ul>
+                    <p class="work-materials-empty" id="work-materials-empty" hidden>
+                        Sem materiais associados a este trabalho.
+                    </p>
+                </section>
+            </div>
+        </section>
+    </section>
+
+    <section class="work-detail-tab-panel" id="work-panel-odontogram" role="tabpanel"
+             aria-labelledby="work-tab-odontogram" hidden>
+        <section class="panel work-odontogram-panel" aria-labelledby="work-odontogram-heading">
+            <header class="work-odontogram-heading">
+                <p class="eyebrow">ODONTOGRAMA</p>
+                <h2 id="work-odontogram-heading">Odontograma registado</h2>
+                <p>Seleção FDI guardada neste trabalho.</p>
+            </header>
+            <div class="work-odontogram-content">
+                <div class="work-odontogram" id="work-odontogram">
+                    <div class="work-odontogram-arch">
+                        <span class="work-odontogram-arch-label">SUPERIOR</span>
+                        <div class="work-odontogram-row" id="work-odontogram-upper"
+                             role="list" aria-label="Arcada superior"></div>
+                    </div>
+                    <div class="work-odontogram-arch">
+                        <span class="work-odontogram-arch-label">INFERIOR</span>
+                        <div class="work-odontogram-row" id="work-odontogram-lower"
+                             role="list" aria-label="Arcada inferior"></div>
+                    </div>
+                </div>
+                <p class="work-odontogram-summary" id="work-odontogram-summary"
+                   role="status" aria-live="polite">A carregar odontograma…</p>
+            </div>
+        </section>
+    </section>
+
+    <section class="work-detail-tab-panel" id="work-panel-stages" role="tabpanel"
+             aria-labelledby="work-tab-stages" hidden>
+        <section class="panel work-stages-panel" aria-labelledby="work-stages-heading">
+            <header class="work-stages-heading">
+                <p class="eyebrow">ETAPAS DO TRABALHO</p>
+                <h2 id="work-stages-heading">Fluxo de produção</h2>
+                <p>Estado registado por etapa; a execução não exige uma ordem fixa.</p>
+            </header>
+            <p class="work-stages-error" id="work-stages-error" role="alert" hidden></p>
+            <div class="work-stages-content">
+                <ol class="work-stages-list" id="work-stages-list"></ol>
+                <p class="work-stages-empty" id="work-stages-empty" hidden>
+                    Este trabalho ainda não tem etapas registadas.
+                </p>
+            </div>
+        </section>
+    </section>
+
+    <section class="work-detail-tab-panel" id="work-panel-content" role="tabpanel"
+             aria-labelledby="work-tab-content" hidden>
+        <section class="panel work-content-panel" aria-labelledby="work-content-heading">
+            <header class="work-content-heading">
+                <p class="eyebrow">REGISTO DO TRABALHO</p>
+                <h2 id="work-content-heading">Notas e ficheiros</h2>
+                <p>As notas e os ficheiros são internos por defeito. Partilha apenas o que o cliente pode consultar.</p>
+            </header>
+            <p class="work-content-status" id="work-content-status" role="status"
+               aria-live="polite"></p>
+            <ul class="work-content-list" id="work-content-list">
+                <li class="work-content-empty">A carregar notas e ficheiros…</li>
+            </ul>
+            <form class="work-content-form" id="work-content-note-form">
+                <label class="work-content-field" for="work-content-note">
+                    <span>Nova nota</span>
+                    <textarea id="work-content-note" maxlength="5000"
+                              placeholder="Escreve uma nota sobre este trabalho"></textarea>
+                </label>
+                <label class="work-content-share">
+                    <input id="work-content-share" type="checkbox">
+                    <span>
+                        <strong>Partilhar com o cliente</strong>
+                        <small>Desmarcado: apenas administradores e colaboradores podem consultar.</small>
+                    </span>
+                </label>
+                <div class="work-content-actions">
+                    <input class="visually-hidden" id="work-content-file-input" type="file"
+                           multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.stl,.obj,.ply,.3mf">
+                    <button class="button-secondary" id="work-content-file-button" type="button">
+                        Adicionar ficheiros
+                    </button>
+                    <button class="button-primary" id="work-content-note-submit" type="submit">
+                        Guardar nota
+                    </button>
+                    <button class="button-secondary" id="work-content-upload-button" type="button"
+                            disabled>Enviar ficheiros</button>
+                </div>
+                <p class="work-content-selected" id="work-content-selected"></p>
+            </form>
+        </section>
+    </section>
+
+    <section class="work-detail-tab-panel" id="work-panel-history" role="tabpanel"
+             aria-labelledby="work-tab-history" hidden>
+        <section class="panel work-history-panel" aria-labelledby="work-history-heading">
+            <header class="work-history-heading">
+                <p class="eyebrow">REGISTO DO TRABALHO</p>
+                <h2 id="work-history-heading">Histórico de atividade</h2>
+                <p>Registos locais com estado anterior, etapa, autor, data e hora.</p>
+            </header>
+            <p class="work-history-count" id="work-history-count" role="status"
+               aria-live="polite">A carregar histórico…</p>
+            <ol class="work-history-list" id="work-history-list">
+                <li class="work-history-empty">A carregar histórico…</li>
+            </ol>
+        </section>
     </section>
 
     <section class="work-detail-tab-panel work-execution-page" id="work-panel-execution"
@@ -278,5 +460,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script type="module" src="{% static 'js/admin-work-detail.js' %}?v=20261130-0026"></script>
+<script type="module" src="{% static 'js/admin-work-detail.js' %}?v=20261202-0010"></script>
 {% endblock %}

@@ -35,12 +35,23 @@ form.addEventListener("submit", async (event) => {
 
         saveTokens(tokens);
         const user = await apiRequest("/api/v1/auth/me/");
-        if (user.perfil !== "administrador") {
-            clearSession();
-            throw new Error("Esta área está disponível apenas para administradores.");
+        if (user.perfil === "administrador") {
+            window.location.replace("/dashboard/");
+            return;
         }
 
-        window.location.replace("/dashboard/");
+        if (user.perfil === "colaborador") {
+            window.location.replace("/colaborador/");
+            return;
+        }
+
+        if (user.perfil === "cliente") {
+            window.location.replace("/cliente/");
+            return;
+        }
+
+        clearSession();
+        throw new Error("Esta conta não tem acesso ao Back Office.");
     } catch (error) {
         errorMessage.textContent = error.message || "Não foi possível iniciar sessão.";
         errorMessage.hidden = false;

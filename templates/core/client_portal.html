@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Portal do cliente | Laboratório{% endblock %}
+{% block body_class %}role-portal-page client-portal-page{% endblock %}
+
+{% block body %}
+<div class="role-portal-shell">
+    <aside class="portal-sidebar">
+        <a class="portal-brand" href="{% url 'core:client_portal' %}">
+            <span class="portal-brand-mark" aria-hidden="true">D</span>
+            <span><strong>CATARINA DOMINGOS</strong><small>LABORATÓRIO · PRÓTESE DENTÁRIA</small></span>
+        </a>
+        <div class="portal-role-badge"><span aria-hidden="true">♙</span><span>MÉDICO DENTISTA</span></div>
+        <nav class="portal-sidebar-nav" aria-label="Navegação do cliente">
+            <button type="button" class="portal-nav-item active" data-client-view-button="overview">
+                <span aria-hidden="true">⌂</span> Visão Geral
+            </button>
+            <button type="button" class="portal-nav-item" data-client-view-button="new-order">
+                <span aria-hidden="true">＋</span> Novo Pedido
+            </button>
+            <button type="button" class="portal-nav-item" data-client-view-button="orders">
+                <span aria-hidden="true">▤</span> Os meus Pedidos
+                <span class="portal-nav-count" id="client-pending-count" hidden>0</span>
+            </button>
+            <button type="button" class="portal-nav-item" data-client-view-button="messages">
+                <span aria-hidden="true">▱</span> Mensagens
+                <span class="portal-nav-count" id="client-unread-count" hidden>0</span>
+            </button>
+            <button type="button" class="portal-nav-item" data-client-view-button="billing">
+                <span aria-hidden="true">▧</span> Dados de Faturação
+            </button>
+        </nav>
+        <div class="portal-sidebar-bottom">
+            <div class="portal-user-card">
+                <span class="portal-avatar" id="client-avatar">CL</span>
+                <span><strong id="client-user-name">A carregar…</strong><small id="client-user-email"> </small></span>
+            </div>
+            <button class="portal-logout" id="client-logout" type="button">↗ <span>Terminar sessão</span></button>
+            <small class="portal-footer-note">LABORATÓRIO DE PRÓTESE DENTÁRIA</small>
+        </div>
+    </aside>
+
+    <main class="role-portal-main" id="client-portal">
+        <header class="portal-topbar">
+            <div><p class="portal-kicker">PORTAL DE CLIENTE / <span id="client-breadcrumb">VISÃO GERAL</span></p><h1 id="client-page-title">Visão Geral</h1></div>
+        </header>
+        <div class="portal-content">
+            <p class="portal-notice" id="client-notice" role="status" aria-live="polite">A carregar os teus dados…</p>
+
+            <section class="client-view" data-client-view="overview">
+                <div class="client-welcome-row">
+                    <div><h2>Bom dia, <span id="client-greeting-name">Cliente</span>.</h2><p>Acompanha os trabalhos faturados à <strong id="client-clinic-name">tua clínica</strong>.</p></div>
+                    <button class="portal-primary-button" type="button" data-client-view-button="new-order">＋ <span>Criar novo pedido</span></button>
+                </div>
+                <div class="client-stat-grid">
+                    <article class="client-stat-card"><span class="client-stat-icon" aria-hidden="true">▤</span><div><small>PEDIDOS ATIVOS</small><strong id="client-active-total">0</strong></div></article>
+                    <article class="client-stat-card"><span class="client-stat-icon" aria-hidden="true">◷</span><div><small>EM PROCESSAMENTO</small><strong id="client-processing-total">0</strong></div></article>
+                    <article class="client-stat-card"><span class="client-stat-icon" aria-hidden="true">▱</span><div><small>NOVAS MENSAGENS</small><strong id="client-message-total">00</strong></div></article>
+                </div>
+                <section class="portal-panel client-orders-panel">
+                    <div class="portal-card-heading"><div><h2>Os meus pedidos</h2><p>Apenas trabalhos associados à tua entidade.</p></div><span class="portal-clinic-tag" id="client-clinic-tag">CLÍNICA</span></div>
+                    <div class="client-order-table-wrap">
+                        <table class="client-order-table">
+                            <thead><tr><th>Paciente / Trabalho</th><th>Estado</th><th>Próxima consulta</th><th></th></tr></thead>
+                            <tbody id="client-overview-orders"><tr><td colspan="4" class="portal-table-placeholder">A carregar pedidos…</td></tr></tbody>
+                        </table>
+                    </div>
+                </section>
+            </section>
+
+            <section class="client-view" data-client-view="new-order" hidden>
+                <div class="client-page-intro"><p class="portal-kicker">PEDIDO DE TRABALHO</p><h2>Criar novo pedido</h2><p>O pedido ficará “Em Avaliação” até ser analisado pelo laboratório.</p></div>
+                <form class="portal-panel portal-form" id="client-order-form">
+                    <div class="portal-form-grid">
+                        <label>Nome do paciente<input class="portal-input" name="paciente_nome" required maxlength="255"></label>
+                        <label>Idade<input class="portal-input" name="paciente_idade" type="number" min="0" max="150"></label>
+                        <label>Sexo<select class="portal-input" name="paciente_sexo"><option value="outro">Outro / não indicado</option><option value="F">Feminino</option><option value="M">Masculino</option></select></label>
+                        <label>Tipo de trabalho<select class="portal-input" name="tipo_trabalho_id" id="client-order-type" required><option value="">A carregar tipos…</option></select></label>
+                        <label>Natureza<input class="portal-input" name="natureza" required maxlength="100" placeholder="Ex.: Prótese fixa"></label>
+                        <label>Cor<input class="portal-input" name="cor" maxlength="50" placeholder="Opcional"></label>
+                        <label>Próxima consulta<input class="portal-input" name="data_proxima_consulta" type="date"></label>
+                        <label class="portal-form-wide">Materiais<select class="portal-input portal-multi-select" name="material_ids" id="client-order-materials" multiple size="4"></select><small>Usa Ctrl (Windows) ou Cmd (Mac) para selecionar vários.</small></label>
+                        <label class="portal-form-wide">Dentes (numeração FDI, separados por vírgulas)<input class="portal-input" name="dentes" placeholder="Ex.: 11, 12, 21"></label>
+                        <label class="portal-form-wide">Observações<textarea class="portal-input" name="observacoes" rows="4" maxlength="5000"></textarea></label>
+                    </div>
+                    <div class="portal-form-actions"><button class="portal-primary-button" type="submit" id="client-order-submit">Enviar pedido</button></div>
+                </form>
+            </section>
+
+            <section class="client-view" data-client-view="orders" hidden>
+                <div class="client-page-intro"><p class="portal-kicker">ACOMPANHAMENTO</p><h2>Os meus pedidos</h2><p>Estado atualizado dos trabalhos associados à tua clínica.</p></div>
+                <section class="portal-panel">
+                    <div class="client-order-table-wrap">
+                        <table class="client-order-table">
+                            <thead><tr><th>Paciente / Trabalho</th><th>Estado</th><th>Próxima consulta</th><th></th></tr></thead>
+                            <tbody id="client-all-orders"><tr><td colspan="4" class="portal-table-placeholder">A carregar pedidos…</td></tr></tbody>
+                        </table>
+                    </div>
+                </section>
+                <article class="portal-panel client-order-detail" id="client-order-detail" hidden></article>
+            </section>
+
+            <section class="client-view" data-client-view="messages" hidden>
+                <div class="client-page-intro"><p class="portal-kicker">CONTACTO</p><h2>Mensagens</h2><p>Comunica diretamente com a equipa do laboratório.</p></div>
+                <div class="client-messages-layout">
+                    <section class="portal-panel client-message-list"><div class="portal-card-heading"><div><h2>Conversa com o laboratório</h2></div></div><div id="client-message-thread" class="client-message-thread"></div></section>
+                    <form class="portal-panel portal-form client-message-compose" id="client-message-form">
+                        <label>Associar a um pedido (opcional)<select class="portal-input" name="trabalho_id" id="client-message-work"><option value="">Mensagem geral</option></select></label>
+                        <label>Mensagem<textarea class="portal-input" name="conteudo" rows="5" maxlength="10000" required></textarea></label>
+                        <button class="portal-primary-button" type="submit" id="client-message-submit">Enviar mensagem</button>
+                    </form>
+                </div>
+            </section>
+
+            <section class="client-view" data-client-view="billing" hidden>
+                <div class="client-page-intro"><p class="portal-kicker">CONTA DA CLÍNICA</p><h2>Dados de Faturação</h2><p>Mantém os dados fiscais e de contacto atualizados.</p></div>
+                <form class="portal-panel portal-form billing-form" id="client-billing-form">
+                    <div class="portal-form-grid">
+                        <label>Nome da clínica<input class="portal-input" name="nome" required maxlength="255"></label>
+                        <label>NIF<input class="portal-input" name="nif" required maxlength="20"></label>
+                        <label>E-mail de faturação<input class="portal-input" name="email_contacto" type="email" maxlength="255"></label>
+                        <label>Telefone<input class="portal-input" name="telefone" maxlength="50"></label>
+                        <label class="portal-form-wide">Morada<textarea class="portal-input" name="morada" rows="3"></textarea></label>
+                    </div>
+                    <div class="portal-form-actions"><button class="portal-primary-button" type="submit" id="client-billing-submit">Guardar dados</button></div>
+                </form>
+            </section>
+        </div>
+    </main>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="{% static 'js/client-portal.js' %}?v=20261203-0001"></script>
+{% endblock %}

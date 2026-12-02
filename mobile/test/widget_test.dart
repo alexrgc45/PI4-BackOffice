@@ -11,10 +11,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ficha7_app/main.dart';
 import 'package:ficha7_app/pages/app_route.dart';
+import 'package:ficha7_app/pages/cliente/detalhe_pedido.dart';
 import 'package:ficha7_app/pages/cliente/pagina_principal.dart';
 import 'package:ficha7_app/pages/screens/home_admin.dart';
 import 'package:ficha7_app/pages/screens/login_screen.dart';
 import 'package:ficha7_app/pages/services/auth_api.dart';
+import 'package:ficha7_app/pages/services/cliente_api.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -139,5 +141,85 @@ void main() {
     expect(find.byType(PortalClinicaPage), findsOneWidget);
     expect(find.text('PORTAL DA CLÍNICA'), findsOneWidget);
     expect(find.textContaining('este perfil ainda não tem'), findsNothing);
+  });
+
+  testWidgets('Shows notes and files shared with the client', (
+    WidgetTester tester,
+  ) async {
+    AuthApi.currentSession = const AuthSession(
+      accessToken: 'client-token',
+      refreshToken: 'refresh-token',
+      user: AuthenticatedUser(
+        id: 12,
+        email: 'cliente@example.com',
+        profile: 'cliente',
+        permissions: [],
+      ),
+    );
+    addTearDown(() => AuthApi.currentSession = null);
+
+    final client = MockClient((request) async {
+      expect(request.headers['Authorization'], 'Bearer client-token');
+      if (request.url.path == '/api/v1/trabalhos/7/') {
+        return http.Response(
+          jsonEncode({
+            'id': 7,
+            'paciente_nome': 'Ana Silva',
+            'tipo_trabalho_nome': 'Coroa',
+            'estado': 'Em Prova',
+          }),
+          200,
+        );
+      }
+      if (request.url.path == '/api/v1/trabalhos/7/partilhado/') {
+        return http.Response(
+          jsonEncode({
+            'notas': [
+              {
+                'id': 14,
+                'conteudo': 'A peça está pronta para levantamento.',
+                'autor': 'clinica@example.com',
+                'criada_em': '2026-11-26T10:00:00Z',
+              },
+            ],
+            'ficheiros': [
+              {
+                'id': 15,
+                'nome': 'scan.stl',
+                'categoria': 'documento',
+                'tipo_mime': 'model/stl',
+                'tamanho_bytes': 120,
+                'autor': 'clinica@example.com',
+                'enviado_em': '2026-11-26T10:00:00Z',
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      fail('Pedido inesperado: ${request.method} ${request.url}');
+    });
+    addTearDown(client.close);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DetalhePedidoPage(
+          trabalhoId: 7,
+          clienteApi: ClienteApi(
+            client: client,
+            baseUri: Uri.parse('https://api.example.test/api/v1/'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, -1600));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Notas e ficheiros partilhados'), findsOneWidget);
+    expect(find.text('A peça está pronta para levantamento.'), findsOneWidget);
+    expect(find.text('scan.stl'), findsOneWidget);
+    expect(find.text('Guardar'), findsOneWidget);
   });
 }

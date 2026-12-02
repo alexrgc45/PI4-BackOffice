@@ -2,7 +2,13 @@ from rest_framework.permissions import BasePermission
 
 from core.models import Colaborador
 
-from .roles import ADMINISTRATOR, COLLABORATOR, get_user_role, user_has_permission
+from .roles import (
+    ADMINISTRATOR,
+    CLIENT,
+    COLLABORATOR,
+    get_user_role,
+    user_has_permission,
+)
 
 
 class IsLaboratoryStaff(BasePermission):
@@ -39,6 +45,18 @@ class IsAdministrator(BasePermission):
             request.user
             and request.user.is_authenticated
             and get_user_role(request.user) == ADMINISTRATOR
+        )
+
+
+class IsClient(BasePermission):
+    message = "Esta área está disponível apenas para clientes ativos."
+
+    def has_permission(self, request, view):
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and get_user_role(request.user) == CLIENT
+            and request.user.cliente.ativo
         )
 
 

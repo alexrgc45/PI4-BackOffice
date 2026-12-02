@@ -23,6 +23,7 @@ from core.models import (
     EtapaTrabalho,
     Encomenda,
     Ficheiro,
+    Mensagem,
     Material,
     Nota,
     TrabalhoMaterial,
@@ -44,6 +45,7 @@ from .permissions import (
     HasDelegatedPermission,
     HasLaboratoryProfile,
     IsAdministrator,
+    IsClient,
     IsLaboratoryStaff,
 )
 from .roles import (
@@ -61,12 +63,19 @@ from .serializers import (
     CurrentUserSerializer,
     EncomendaRececaoSerializer,
     EtapaExecucaoActionSerializer,
+    ConteudoClienteVisibilitySerializer,
+    ClientePedidoCreateSerializer,
+    ClientePortalProfileSerializer,
+    PortalMessageCreateSerializer,
+    AdminPortalMessageCreateSerializer,
+    PortalMessageSerializer,
     NotaExecucaoCreateSerializer,
     PermissaoColaboradorSerializer,
     TokenObtainSerializer,
     TrabalhoSerializer,
     TrabalhoDetalheViewSerializer,
     TrabalhoCreateSerializer,
+    TrabalhoFicheiroUploadSerializer,
     NotificacaoSerializer,
     UtilizadorPendenteSerializer,
     UtilizadorPendenteViewSerializer,
@@ -108,6 +117,290 @@ class CurrentUserView(APIView):
     def get(self, request):
         serializer = CurrentUserSerializer(request.user)
         return Response(serializer.data)
+
+
+class ClientePortalProfileView(APIView):
+    permission_classes = (IsClient,)
+
+    def get_profile(self, user, lock=False):
+        queryset = Cliente.objects.select_related("utilizador")
+        if lock:
+            queryset = queryset.select_for_update()
+        return get_object_or_404(
+            queryset,
+            utilizador_id=user.pk,
+            ativo=True,
+        )
+
+    def get(self, request):
+        profile = self.get_profile(request.user)
+        return Response(ClientePortalProfileSerializer(profile).data)
+
+    def patch(self, request):
+        try:
+            with transaction.atomic():
+                profile = self.get_profile(request.user, lock=True)
+                serializer = ClientePortalProfileSerializer(
+                    profile,
+                    data=request.data,
+                    partial=True,
+                )
+                serializer.is_valid(raise_exception=True)
+                serializer.save()
+        except IntegrityError as exc:
+            raise ValidationError(
+                {"detail": "O NIF já está associado a outra clínica."}
+            ) from exc
+
+        return Response(serializer.data)
+
+
+class ClientePortalCatalogView(APIView):
+    permission_classes = (IsClient,)
+
+    def get(self, request):
+        return Response(
+            {
+                "tipos_trabalho": list(
+                    TipoTrabalho.objects.filter(ativo=True)
+                    .order_by("nome", "pk")
+                    .values("id", "nome")
+                ),
+                "materiais": list(
+                    Material.objects.filter(ativo=True)
+                    .order_by("nome", "pk")
+                    .values("id", "nome")
+                ),
+            }
+        )
+
+
+class ClientePedidoCreateView(APIView):
+    permission_classes = (IsClient,)
+
+    def post(self, request):
+        serializer = ClientePedidoCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        now = timezone.now()
+
+        with transaction.atomic():
+            client = get_object_or_404(
+                Cliente.objects.select_for_update(),
+                utilizador_id=request.user.pk,
+                ativo=True,
+            )
+            order = Encomenda.objects.create(
+                cliente=client,
+                criada_por=request.user,
+                paciente_nome=data["paciente_nome"],
+                paciente_idade=data.get("paciente_idade"),
+                paciente_sexo=data.get("paciente_sexo", "outro"),
+                estado="Em Avaliação",
+                data_criacao=now,
+                data_aceitacao=None,
+            )
+            work = Trabalho.objects.create(
+                encomenda=order,
+                tipo_trabalho=data["tipo_trabalho"],
+                natureza=data["natureza"],
+                estado="Em Avaliação",
+                cor=data.get("cor") or None,
+                data_proxima_consulta=data.get("data_proxima_consulta"),
+                observacoes=data.get("observacoes") or None,
+                criado_em=now,
+                atualizado_em=now,
+            )
+            for material in data.get("materiais", []):
+                TrabalhoMaterial.objects.create(
+                    trabalho=work,
+                    material=material,
+                    observacoes="",
+                )
+            for tooth_number in data.get("dentes", []):
+                TrabalhoDente.objects.create(
+                    trabalho=work,
+                    numero_dente=tooth_number,
+                )
+
+            Auditoria.objects.create(
+                utilizador=request.user,
+                trabalho=work,
+                origem="cliente_portal",
+                entidade="trabalho",
+                entidade_id=work.pk,
+                acao="criar",
+                detalhes={
+                    "acao": "pedido_cliente_criado",
+                    "estado": "Em Avaliação",
+                },
+                data_hora=now,
+            )
+
+            admin_ids = Administrador.objects.filter(
+                utilizador__ativo=True
+            ).values_list("utilizador_id", flat=True)
+            for admin_id in admin_ids:
+                Notificacao.objects.create(
+                    utilizador_id=admin_id,
+                    trabalho=work,
+                    tipo="pedido_cliente",
+                    titulo="Novo pedido de cliente",
+                    conteudo=f"Pedido #{order.pk} aguarda análise.",
+                    criada_em=now,
+                )
+
+        return Response(
+            {
+                "encomenda_id": order.pk,
+                "trabalho_id": work.pk,
+                "estado": order.estado,
+            },
+            status=201,
+        )
+
+
+class ClienteMensagensView(APIView):
+    permission_classes = (IsClient,)
+
+    def get(self, request):
+        messages = Mensagem.objects.filter(
+            Q(remetente_id=request.user.pk) | Q(destinatario_id=request.user.pk)
+        ).select_related("remetente", "destinatario").order_by("enviada_em", "pk")
+        return Response(PortalMessageSerializer(messages, many=True).data)
+
+    def post(self, request):
+        serializer = PortalMessageCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        administrator = (
+            Administrador.objects.select_related("utilizador")
+            .filter(utilizador__ativo=True)
+            .order_by("utilizador_id")
+            .first()
+        )
+        if administrator is None:
+            raise ValidationError(
+                {"detail": "Não existe um administrador disponível para receber a mensagem."}
+            )
+
+        work = None
+        work_id = data.get("trabalho_id")
+        if work_id is not None:
+            work = get_object_or_404(
+                Trabalho.objects.filter(
+                    encomenda__cliente__utilizador_id=request.user.pk
+                ),
+                pk=work_id,
+            )
+
+        now = timezone.now()
+        with transaction.atomic():
+            message = Mensagem.objects.create(
+                remetente=request.user,
+                destinatario=administrator.utilizador,
+                trabalho=work,
+                conteudo=data["conteudo"],
+                enviada_em=now,
+            )
+            Notificacao.objects.create(
+                utilizador=administrator.utilizador,
+                trabalho=work,
+                mensagem=message,
+                tipo="mensagem",
+                titulo="Nova mensagem de cliente",
+                conteudo=data["conteudo"][:255],
+                criada_em=now,
+            )
+
+        return Response(
+            PortalMessageSerializer(message).data,
+            status=201,
+        )
+
+
+class ClienteMensagemReadView(APIView):
+    permission_classes = (IsClient,)
+
+    def post(self, request, pk):
+        with transaction.atomic():
+            message = get_object_or_404(
+                Mensagem.objects.select_for_update(),
+                pk=pk,
+                destinatario_id=request.user.pk,
+            )
+            if message.lida_em is None:
+                message.lida_em = timezone.now()
+                message.save(update_fields=("lida_em",))
+        return Response(PortalMessageSerializer(message).data)
+
+
+class AdminMensagensView(APIView):
+    permission_classes = (IsAdministrator,)
+
+    def get(self, request):
+        client_user_ids = Cliente.objects.filter(
+            utilizador__isnull=False,
+        ).values_list("utilizador_id", flat=True)
+        messages = Mensagem.objects.filter(
+            Q(remetente_id__in=client_user_ids)
+            | Q(destinatario_id__in=client_user_ids)
+        ).select_related("remetente", "destinatario").order_by("enviada_em", "pk")
+        return Response(PortalMessageSerializer(messages, many=True).data)
+
+    def post(self, request):
+        serializer = AdminPortalMessageCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        client = get_object_or_404(
+            Cliente.objects.select_related("utilizador"),
+            utilizador_id=data["destinatario_id"],
+            ativo=True,
+        )
+        work = None
+        work_id = data.get("trabalho_id")
+        if work_id is not None:
+            work = get_object_or_404(
+                Trabalho.objects.filter(encomenda__cliente=client),
+                pk=work_id,
+            )
+
+        now = timezone.now()
+        with transaction.atomic():
+            message = Mensagem.objects.create(
+                remetente=request.user,
+                destinatario=client.utilizador,
+                trabalho=work,
+                conteudo=data["conteudo"],
+                enviada_em=now,
+            )
+            Notificacao.objects.create(
+                utilizador=client.utilizador,
+                trabalho=work,
+                mensagem=message,
+                tipo="mensagem",
+                titulo="Nova mensagem do laboratório",
+                conteudo=data["conteudo"][:255],
+                criada_em=now,
+            )
+
+        return Response(PortalMessageSerializer(message).data, status=201)
+
+
+class AdminMensagemReadView(APIView):
+    permission_classes = (IsAdministrator,)
+
+    def post(self, request, pk):
+        with transaction.atomic():
+            message = get_object_or_404(
+                Mensagem.objects.select_for_update(),
+                pk=pk,
+                destinatario_id=request.user.pk,
+            )
+            if message.lida_em is None:
+                message.lida_em = timezone.now()
+                message.save(update_fields=("lida_em",))
+        return Response(PortalMessageSerializer(message).data)
 
 
 class AdminProfileView(APIView):
@@ -502,9 +795,18 @@ class TrabalhoViewSet(viewsets.ReadOnlyModelViewSet):
             if role == ADMINISTRATOR:
                 return queryset.order_by("-criado_em")
             if role == COLLABORATOR:
-                return queryset.exclude(
+                visible_works = queryset.exclude(
                     estado__in=COLLABORATOR_HIDDEN_WORK_STATES
-                ).order_by("-criado_em")
+                )
+                if self.action == "retrieve":
+                    completed_work_ids = RegistoEtapa.objects.filter(
+                        colaborador_id=user.pk
+                    ).values_list("etapa_trabalho__trabalho_id", flat=True)
+                    visible_works = queryset.filter(
+                        Q(pk__in=visible_works.values_list("pk", flat=True))
+                        | Q(pk__in=completed_work_ids)
+                    )
+                return visible_works.order_by("-criado_em")
             if role == CLIENT:
                 return queryset.filter(
                     cliente_utilizador_id=user.pk
@@ -520,9 +822,18 @@ class TrabalhoViewSet(viewsets.ReadOnlyModelViewSet):
         if role == ADMINISTRATOR:
             return queryset.order_by("-criado_em")
         if role == COLLABORATOR:
-            return queryset.exclude(
+            visible_works = queryset.exclude(
                 estado__in=COLLABORATOR_HIDDEN_WORK_STATES
-            ).order_by("-criado_em")
+            )
+            if self.action == "retrieve":
+                completed_work_ids = RegistoEtapa.objects.filter(
+                    colaborador_id=user.pk
+                ).values_list("etapa_trabalho__trabalho_id", flat=True)
+                visible_works = queryset.filter(
+                    Q(pk__in=visible_works.values_list("pk", flat=True))
+                    | Q(pk__in=completed_work_ids)
+                )
+            return visible_works.order_by("-criado_em")
         if role == CLIENT:
             return queryset.filter(
                 encomenda__cliente__utilizador_id=user.pk
@@ -530,8 +841,44 @@ class TrabalhoViewSet(viewsets.ReadOnlyModelViewSet):
         return queryset.none()
 
 
+class TrabalhoRealizadosView(APIView):
+    permission_classes = (IsLaboratoryStaff,)
+    completed_states = ("concluido", "Concluído", "Entregue")
+
+    def get(self, request):
+        if get_user_role(request.user) == COLLABORATOR:
+            work_ids = RegistoEtapa.objects.filter(
+                colaborador_id=request.user.pk,
+                etapa_trabalho__trabalho__estado__in=self.completed_states,
+            ).values_list("etapa_trabalho__trabalho_id", flat=True)
+            work_filter = {"pk__in": work_ids}
+        else:
+            work_filter = {"estado__in": self.completed_states}
+
+        if connection.vendor == "postgresql":
+            works = TrabalhoDetalheView.objects.filter(**work_filter).order_by(
+                "-criado_em"
+            )
+            serializer = TrabalhoDetalheViewSerializer(works, many=True)
+        else:
+            works = (
+                Trabalho.objects.filter(**work_filter)
+                .select_related("encomenda", "encomenda__cliente", "tipo_trabalho")
+                .prefetch_related("trabalhomaterial_set__material")
+                .order_by("-criado_em")
+            )
+            serializer = TrabalhoSerializer(works, many=True)
+        return Response(serializer.data)
+
+
 class TrabalhoExecucaoView(APIView):
     permission_classes = (IsLaboratoryStaff,)
+    activity_states = {
+        "pendente": "Por Iniciar",
+        "em_progresso": "Em Processamento",
+        "concluida": "Concluída",
+        "standby": "Standby",
+    }
 
     def get_current_stage(self, stages):
         active_stage = next(
@@ -559,8 +906,207 @@ class TrabalhoExecucaoView(APIView):
             "responsavel": responsible.nome if responsible else None,
         }
 
+    def serialize_activity(self, encomenda, audits, notes, files):
+        actor_ids = {
+            audit.utilizador_id for audit in audits if audit.utilizador_id is not None
+        }
+        actor_ids.update(
+            note.autor_id for note in notes if note.autor_id is not None
+        )
+        actor_ids.update(
+            file_record.enviado_por_id
+            for file_record in files
+            if file_record.enviado_por_id is not None
+        )
+        acceptance_actor_id = encomenda.aceite_por_id or encomenda.criada_por_id
+        if acceptance_actor_id:
+            actor_ids.add(acceptance_actor_id)
+
+        actor_emails = dict(
+            Utilizador.objects.filter(pk__in=actor_ids).values_list("pk", "email")
+        )
+        collaborator_names = dict(
+            Colaborador.objects.filter(utilizador_id__in=actor_ids).values_list(
+                "utilizador_id",
+                "nome",
+            )
+        )
+        administrator_names = dict(
+            Administrador.objects.filter(utilizador_id__in=actor_ids).values_list(
+                "utilizador_id",
+                "nome",
+            )
+        )
+
+        def actor_name(user_id):
+            if user_id is None:
+                return "Sistema"
+            return (
+                collaborator_names.get(user_id)
+                or administrator_names.get(user_id)
+                or actor_emails.get(user_id)
+                or "Utilizador"
+            )
+
+        events = []
+        if encomenda.data_aceitacao:
+            acceptance_actor = encomenda.aceite_por_id or encomenda.criada_por_id
+            events.append(
+                {
+                    "id": f"aceite-{encomenda.pk}",
+                    "tipo": "trabalho",
+                    "titulo": "Trabalho aceite",
+                    "detalhe": "",
+                    "autor": actor_name(acceptance_actor),
+                    "data_hora": encomenda.data_aceitacao,
+                }
+            )
+
+        for audit in audits:
+            details = audit.detalhes if isinstance(audit.detalhes, dict) else {}
+            action = details.get("acao")
+            title = {
+                "pedido_cliente_criado": "Pedido enviado pelo cliente",
+                "assumir": "Etapa assumida",
+                "atribuir": "Etapa atribuída e iniciada",
+                "atribuir_seguinte": "Etapa atribuída e iniciada",
+                "retomar": "Etapa retomada",
+                "standby": "Etapa em standby",
+                "cancelar": "Etapa reaberta",
+                "concluir": (
+                    "Etapa concluída · próxima etapa indicada"
+                    if details.get("etapa_seguinte_id")
+                    else "Etapa concluída"
+                ),
+            }.get(action)
+            detail_parts = []
+
+            if action == "pedido_cliente_criado":
+                detail_parts.append("Estado: Em Avaliação")
+            elif audit.entidade == "etapa_trabalho":
+                previous_state = details.get("estado_anterior")
+                new_state = details.get("estado_novo")
+                if previous_state or new_state:
+                    detail_parts.append(
+                        " → ".join(
+                            self.activity_states.get(state, state)
+                            for state in (previous_state, new_state)
+                            if state
+                        )
+                    )
+                if details.get("etapa"):
+                    detail_parts.append(str(details["etapa"]))
+                assignee_id = details.get("colaborador_id")
+                if assignee_id:
+                    detail_parts.append(f"Responsável: {actor_name(assignee_id)}")
+                if details.get("justificacao"):
+                    detail_parts.append(str(details["justificacao"]))
+                title = title or "Etapa atualizada"
+            elif action == "visibilidade":
+                content_type = details.get("tipo_conteudo")
+                is_note = content_type == "nota"
+                content_name = "Nota" if is_note else "Ficheiro"
+                shared = details.get("visivel_cliente")
+                if shared:
+                    title = (
+                        "Nota partilhada com o cliente"
+                        if is_note
+                        else "Ficheiro partilhado com o cliente"
+                    )
+                else:
+                    title = (
+                        "Partilha da nota removida"
+                        if is_note
+                        else "Partilha do ficheiro removida"
+                    )
+                previous_visibility = (
+                    "Partilhada com o cliente"
+                    if details.get("visivel_cliente_anterior")
+                    else "Interna"
+                )
+                new_visibility = (
+                    "Partilhada com o cliente" if shared else "Interna"
+                )
+                detail_parts.extend(
+                    (str(details.get("nome") or content_name),
+                     f"{previous_visibility} → {new_visibility}")
+                )
+            elif action == "eliminar" and audit.entidade == "ficheiro":
+                title = "Ficheiro eliminado"
+                if details.get("nome"):
+                    detail_parts.append(str(details["nome"]))
+                detail_parts.append(
+                    "Partilhado com o cliente"
+                    if details.get("visivel_cliente")
+                    else "Interno"
+                )
+            else:
+                title = title or "Atividade registada"
+                if details.get("nome"):
+                    detail_parts.append(str(details["nome"]))
+
+            events.append(
+                {
+                    "id": f"auditoria-{audit.pk}",
+                    "tipo": audit.entidade,
+                    "titulo": title,
+                    "detalhe": " · ".join(detail_parts),
+                    "autor": actor_name(audit.utilizador_id),
+                    "data_hora": audit.data_hora,
+                }
+            )
+
+        events.extend(
+            {
+                "id": f"nota-{note.pk}",
+                "tipo": "nota",
+                "titulo": "Nota adicionada",
+                "detalhe": (
+                    "Partilhada com o cliente"
+                    if note.visivel_cliente
+                    else "Interna"
+                ),
+                "autor": actor_name(note.autor_id),
+                "data_hora": note.criada_em,
+            }
+            for note in notes
+        )
+        events.extend(
+            {
+                "id": f"ficheiro-{file_record.pk}",
+                "tipo": "ficheiro",
+                "titulo": "Ficheiro carregado",
+                "detalhe": " · ".join(
+                    part
+                    for part in (
+                        file_record.nome_original,
+                        (
+                            "Partilhado com o cliente"
+                            if file_record.visivel_cliente
+                            else "Interno"
+                        ),
+                    )
+                    if part
+                ),
+                "autor": actor_name(file_record.enviado_por_id),
+                "data_hora": file_record.enviado_em,
+            }
+            for file_record in files
+        )
+        events.sort(key=lambda event: event["data_hora"])
+        return events
+
     def get(self, request, pk):
-        trabalho = get_object_or_404(staff_work_queryset(request.user), pk=pk)
+        queryset = staff_work_queryset(request.user)
+        if get_user_role(request.user) == COLLABORATOR:
+            completed_work_ids = RegistoEtapa.objects.filter(
+                colaborador_id=request.user.pk
+            ).values_list("etapa_trabalho__trabalho_id", flat=True)
+            queryset = Trabalho.objects.filter(
+                Q(pk__in=queryset.values_list("pk", flat=True))
+                | Q(pk__in=completed_work_ids)
+            )
+        trabalho = get_object_or_404(queryset, pk=pk)
         etapas = list(
             EtapaTrabalho.objects.filter(trabalho=trabalho).order_by("ordem", "pk")
         )
@@ -589,14 +1135,24 @@ class TrabalhoExecucaoView(APIView):
             tipo_trabalho_id=trabalho.tipo_trabalho_id,
             ativa=True,
         ).exclude(pk__in=used_template_ids).order_by("ordem", "pk")
-        notas = (
+        notas = list(
             Nota.objects.filter(trabalho=trabalho)
             .select_related("autor")
             .order_by("-criada_em", "-pk")
         )
-        ficheiros = Ficheiro.objects.filter(trabalho=trabalho).order_by(
-            "-enviado_em",
-            "-pk",
+        ficheiros = list(
+            Ficheiro.objects.filter(trabalho=trabalho)
+            .select_related("enviado_por")
+            .order_by("-enviado_em", "-pk")
+        )
+        encomenda = Encomenda.objects.select_related(
+            "aceite_por",
+            "criada_por",
+        ).get(pk=trabalho.encomenda_id)
+        auditorias = list(
+            Auditoria.objects.filter(trabalho=trabalho)
+            .select_related("utilizador")
+            .order_by("data_hora", "pk")
         )
         return Response(
             {
@@ -639,6 +1195,12 @@ class TrabalhoExecucaoView(APIView):
                     }
                     for registo in reversed(registos)
                 ],
+                "atividade": self.serialize_activity(
+                    encomenda,
+                    auditorias,
+                    notas,
+                    ficheiros,
+                ),
                 "notas": [
                     {
                         "id": nota.pk,
@@ -654,8 +1216,11 @@ class TrabalhoExecucaoView(APIView):
                         "id": ficheiro.pk,
                         "nome": ficheiro.nome_original,
                         "categoria": ficheiro.categoria,
+                        "tipo_mime": ficheiro.tipo_mime,
                         "tamanho_bytes": ficheiro.tamanho_bytes,
                         "enviado_em": ficheiro.enviado_em,
+                        "autor": ficheiro.enviado_por.email,
+                        "visivel_cliente": ficheiro.visivel_cliente,
                         "url": (
                             f"/api/v1/trabalhos/{trabalho.pk}/"
                             f"ficheiros/{ficheiro.pk}/download/"
@@ -670,6 +1235,7 @@ class TrabalhoExecucaoView(APIView):
         trabalho = get_object_or_404(staff_work_queryset(request.user), pk=pk)
         serializer = NotaExecucaoCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        visivel_cliente = serializer.validated_data["visivel_cliente"]
         if connection.vendor == "postgresql":
             with transaction.atomic():
                 with connection.cursor() as cursor:
@@ -682,6 +1248,11 @@ class TrabalhoExecucaoView(APIView):
                         ],
                     )
                     note_id = cursor.fetchone()[0]
+                if visivel_cliente:
+                    Nota.objects.filter(pk=note_id).update(
+                        visivel_cliente=True,
+                        atualizada_em=timezone.now(),
+                    )
                 nota = Nota.objects.get(pk=note_id)
         else:
             now = timezone.now()
@@ -689,7 +1260,7 @@ class TrabalhoExecucaoView(APIView):
                 trabalho=trabalho,
                 autor=request.user,
                 conteudo=serializer.validated_data["conteudo"],
-                visivel_cliente=False,
+                visivel_cliente=visivel_cliente,
                 criada_em=now,
                 atualizada_em=now,
             )
@@ -702,6 +1273,112 @@ class TrabalhoExecucaoView(APIView):
                 "criada_em": nota.criada_em,
             },
             status=201,
+        )
+
+
+class TrabalhoConteudoClienteView(APIView):
+    permission_classes = (HasLaboratoryProfile,)
+
+    def get(self, request, pk):
+        if get_user_role(request.user) == CLIENT:
+            work_queryset = Trabalho.objects.filter(
+                encomenda__cliente__utilizador_id=request.user.pk,
+            )
+        else:
+            work_queryset = staff_work_queryset(request.user)
+        trabalho = get_object_or_404(work_queryset, pk=pk)
+
+        notas = (
+            Nota.objects.filter(trabalho=trabalho, visivel_cliente=True)
+            .select_related("autor")
+            .order_by("-criada_em", "-pk")
+        )
+        ficheiros = (
+            Ficheiro.objects.filter(trabalho=trabalho, visivel_cliente=True)
+            .select_related("enviado_por")
+            .order_by("-enviado_em", "-pk")
+        )
+        return Response(
+            {
+                "notas": [
+                    {
+                        "id": nota.pk,
+                        "conteudo": nota.conteudo,
+                        "autor": nota.autor.email,
+                        "criada_em": nota.criada_em,
+                    }
+                    for nota in notas
+                ],
+                "ficheiros": [
+                    {
+                        "id": ficheiro.pk,
+                        "nome": ficheiro.nome_original,
+                        "categoria": ficheiro.categoria,
+                        "tipo_mime": ficheiro.tipo_mime,
+                        "tamanho_bytes": ficheiro.tamanho_bytes,
+                        "enviado_em": ficheiro.enviado_em,
+                        "autor": ficheiro.enviado_por.email,
+                        "url": (
+                            f"/api/v1/trabalhos/{trabalho.pk}/"
+                            f"ficheiros/{ficheiro.pk}/download/"
+                        ),
+                    }
+                    for ficheiro in ficheiros
+                ],
+            }
+        )
+
+
+class TrabalhoConteudoVisibilidadeView(APIView):
+    permission_classes = (IsLaboratoryStaff,)
+
+    def patch(self, request, pk, tipo, item_id):
+        trabalho = get_object_or_404(staff_work_queryset(request.user), pk=pk)
+        serializer = ConteudoClienteVisibilitySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        models = {"nota": Nota, "ficheiro": Ficheiro}
+        model = models.get(tipo)
+        if model is None:
+            raise NotFound("O tipo de conteúdo não existe.")
+        conteudo = get_object_or_404(model, pk=item_id, trabalho=trabalho)
+        previous_visibility = conteudo.visivel_cliente
+        new_visibility = serializer.validated_data["visivel_cliente"]
+        conteudo.visivel_cliente = new_visibility
+        update_fields = ["visivel_cliente"]
+        now = timezone.now()
+        if isinstance(conteudo, Nota):
+            conteudo.atualizada_em = now
+            update_fields.append("atualizada_em")
+        with transaction.atomic():
+            conteudo.save(update_fields=update_fields)
+            if previous_visibility != new_visibility:
+                Auditoria.objects.create(
+                    utilizador=request.user,
+                    trabalho=trabalho,
+                    origem="backoffice",
+                    entidade=tipo,
+                    entidade_id=conteudo.pk,
+                    acao="atualizar",
+                    detalhes={
+                        "acao": "visibilidade",
+                        "tipo_conteudo": tipo,
+                        "nome": (
+                            conteudo.nome_original
+                            if isinstance(conteudo, Ficheiro)
+                            else None
+                        ),
+                        "visivel_cliente_anterior": previous_visibility,
+                        "visivel_cliente": new_visibility,
+                    },
+                    data_hora=now,
+                )
+        return Response(
+            {
+                "id": conteudo.pk,
+                "tipo": tipo,
+                "visivel_cliente": conteudo.visivel_cliente,
+            }
         )
 
 
@@ -1068,40 +1745,58 @@ class TrabalhoExecucaoEtapaView(APIView):
 
 class TrabalhoFicheiroUploadView(APIView):
     permission_classes = (IsLaboratoryStaff,)
-    max_file_size = 10 * 1024 * 1024
-    image_types = {
-        ".jpg": ("image/jpeg", lambda data: data.startswith(b"\xff\xd8\xff")),
-        ".jpeg": ("image/jpeg", lambda data: data.startswith(b"\xff\xd8\xff")),
-        ".png": ("image/png", lambda data: data.startswith(b"\x89PNG\r\n\x1a\n")),
-        ".gif": ("image/gif", lambda data: data.startswith((b"GIF87a", b"GIF89a"))),
+    max_file_size = 25 * 1024 * 1024
+    file_types = {
+        ".jpg": ("image/jpeg", "fotografia", lambda data: data.startswith(b"\xff\xd8\xff")),
+        ".jpeg": ("image/jpeg", "fotografia", lambda data: data.startswith(b"\xff\xd8\xff")),
+        ".png": ("image/png", "fotografia", lambda data: data.startswith(b"\x89PNG\r\n\x1a\n")),
+        ".gif": ("image/gif", "fotografia", lambda data: data.startswith((b"GIF87a", b"GIF89a"))),
         ".webp": (
             "image/webp",
+            "fotografia",
             lambda data: data.startswith(b"RIFF") and data[8:12] == b"WEBP",
         ),
+        ".pdf": (
+            "application/pdf",
+            "documento",
+            lambda data: data.startswith(b"%PDF-"),
+        ),
+        ".stl": ("model/stl", "documento", None),
+        ".obj": ("model/obj", "documento", None),
+        ".ply": ("application/octet-stream", "documento", None),
+        ".3mf": ("model/3mf", "documento", None),
     }
 
     def post(self, request, pk):
         work = get_object_or_404(staff_work_queryset(request.user), pk=pk)
-        uploaded_file = request.FILES.get("ficheiro")
-        if uploaded_file is None:
-            raise ValidationError({"ficheiro": "Seleciona uma fotografia."})
+        serializer = TrabalhoFicheiroUploadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        uploaded_file = serializer.validated_data["ficheiro"]
         if uploaded_file.size > self.max_file_size:
-            raise ValidationError({"ficheiro": "A fotografia não pode exceder 10 MB."})
+            raise ValidationError({"ficheiro": "O ficheiro não pode exceder 25 MB."})
 
         original_name = str(uploaded_file.name or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
         if not original_name:
             raise ValidationError({"ficheiro": "O ficheiro tem de ter um nome válido."})
         extension = os.path.splitext(original_name)[1].lower()
-        image_type = self.image_types.get(extension)
-        if image_type is None:
+        file_type = self.file_types.get(extension)
+        if file_type is None:
             raise ValidationError(
-                {"ficheiro": "Usa uma fotografia JPG, PNG, GIF ou WebP."}
+                {
+                    "ficheiro": (
+                        "Usa uma imagem JPG, PNG, GIF ou WebP, um PDF, "
+                        "ou um ficheiro STL, OBJ, PLY ou 3MF."
+                    )
+                }
             )
-        mime_type, signature_check = image_type
-        signature = uploaded_file.read(12)
-        uploaded_file.seek(0)
-        if not signature_check(signature):
-            raise ValidationError({"ficheiro": "O conteúdo não corresponde a uma imagem válida."})
+        mime_type, category, signature_check = file_type
+        if signature_check is not None:
+            signature = uploaded_file.read(12)
+            uploaded_file.seek(0)
+            if not signature_check(signature):
+                raise ValidationError(
+                    {"ficheiro": "O conteúdo não corresponde ao formato selecionado."}
+                )
 
         storage_key = f"trabalhos/{work.pk}/{uuid.uuid4().hex}{extension}"
         saved_key = default_storage.save(storage_key, uploaded_file)
@@ -1113,9 +1808,9 @@ class TrabalhoFicheiroUploadView(APIView):
                     nome_original=original_name[:255],
                     chave_armazenamento=saved_key,
                     tipo_mime=mime_type,
-                    categoria="fotografia",
+                    categoria=category,
                     tamanho_bytes=uploaded_file.size,
-                    visivel_cliente=False,
+                    visivel_cliente=serializer.validated_data["visivel_cliente"],
                     enviado_em=timezone.now(),
                 )
         except DatabaseError:
@@ -1128,6 +1823,7 @@ class TrabalhoFicheiroUploadView(APIView):
                 "nome": file_record.nome_original,
                 "categoria": file_record.categoria,
                 "tamanho_bytes": file_record.tamanho_bytes,
+                "visivel_cliente": file_record.visivel_cliente,
                 "enviado_em": file_record.enviado_em,
                 "url": (
                     f"/api/v1/trabalhos/{work.pk}/"
@@ -1139,16 +1835,18 @@ class TrabalhoFicheiroUploadView(APIView):
 
 
 class TrabalhoFicheiroDownloadView(APIView):
-    permission_classes = (IsLaboratoryStaff,)
+    permission_classes = (HasLaboratoryProfile,)
 
     def get(self, request, pk, file_id):
-        file_record = get_object_or_404(
-            Ficheiro.objects.filter(
-                trabalho__in=staff_work_queryset(request.user),
-            ),
-            pk=file_id,
-            trabalho_id=pk,
-        )
+        files = Ficheiro.objects.filter(trabalho_id=pk)
+        if get_user_role(request.user) == CLIENT:
+            files = files.filter(
+                trabalho__encomenda__cliente__utilizador_id=request.user.pk,
+                visivel_cliente=True,
+            )
+        else:
+            files = files.filter(trabalho__in=staff_work_queryset(request.user))
+        file_record = get_object_or_404(files, pk=file_id)
         try:
             file_handle = default_storage.open(file_record.chave_armazenamento, "rb")
         except FileNotFoundError as exc:
@@ -1159,6 +1857,37 @@ class TrabalhoFicheiroDownloadView(APIView):
             filename=file_record.nome_original,
             content_type=file_record.tipo_mime or "application/octet-stream",
         )
+
+
+class TrabalhoFicheiroDeleteView(APIView):
+    permission_classes = (IsLaboratoryStaff,)
+
+    def delete(self, request, pk, file_id):
+        work = get_object_or_404(staff_work_queryset(request.user), pk=pk)
+        file_record = get_object_or_404(
+            Ficheiro,
+            pk=file_id,
+            trabalho=work,
+        )
+        now = timezone.now()
+        with transaction.atomic():
+            file_record.delete()
+            Auditoria.objects.create(
+                utilizador=request.user,
+                trabalho=work,
+                origem="backoffice",
+                entidade="ficheiro",
+                entidade_id=file_id,
+                acao="eliminar",
+                detalhes={
+                    "acao": "eliminar",
+                    "nome": file_record.nome_original,
+                    "visivel_cliente": file_record.visivel_cliente,
+                },
+                data_hora=now,
+            )
+            default_storage.delete(file_record.chave_armazenamento)
+        return Response(status=204)
 
 
 class TrabalhoCreateView(generics.CreateAPIView):
@@ -1392,6 +2121,89 @@ class EncomendaRececaoListView(generics.ListAPIView):
     permission_code = RECECAO_TRABALHOS
 
     def get_queryset(self):
-        return Encomenda.objects.filter(estado="Em Avaliação").select_related(
-            "cliente"
-        ).order_by("data_criacao")
+        return (
+            Encomenda.objects.filter(estado="Em Avaliação")
+            .select_related("cliente")
+            .prefetch_related(
+                "trabalho_set__tipo_trabalho",
+                "trabalho_set__trabalhomaterial_set__material",
+                "trabalho_set__trabalhodente_set",
+            )
+            .order_by("data_criacao")
+        )
+
+
+class EncomendaRececaoAcceptView(APIView):
+    permission_classes = (HasDelegatedPermission,)
+    permission_code = RECECAO_TRABALHOS
+
+    def post(self, request, pk):
+        now = timezone.now()
+        with transaction.atomic():
+            order = get_object_or_404(
+                Encomenda.objects.select_for_update().select_related("cliente"),
+                pk=pk,
+            )
+            if order.estado != "Em Avaliação":
+                raise ValidationError(
+                    {"detail": "Este pedido já não está a aguardar análise."}
+                )
+            work = (
+                Trabalho.objects.select_for_update()
+                .filter(encomenda=order)
+                .select_related("tipo_trabalho")
+                .first()
+            )
+            if work is None:
+                raise ValidationError(
+                    {"detail": "O pedido não tem os dados de trabalho necessários."}
+                )
+
+            order.estado = "Aceite"
+            order.aceite_por = request.user
+            order.data_aceitacao = now
+            order.save(
+                update_fields=("estado", "aceite_por", "data_aceitacao")
+            )
+
+            work.estado = "em_progresso"
+            work.atualizado_em = now
+            work.save(update_fields=("estado", "atualizado_em"))
+
+            used_template_ids = EtapaTrabalho.objects.filter(
+                trabalho=work,
+                template_etapa__isnull=False,
+            ).values_list("template_etapa_id", flat=True)
+            templates = TemplateEtapa.objects.filter(
+                tipo_trabalho=work.tipo_trabalho,
+                ativa=True,
+            ).exclude(pk__in=used_template_ids).order_by("ordem", "pk")
+            for template in templates:
+                EtapaTrabalho.objects.create(
+                    trabalho=work,
+                    template_etapa=template,
+                    nome=template.nome_etapa,
+                    ordem=template.ordem,
+                    estado="pendente",
+                    ativa=True,
+                    criada_em=now,
+                    atualizada_em=now,
+                )
+
+            if order.cliente.utilizador_id:
+                Notificacao.objects.create(
+                    utilizador_id=order.cliente.utilizador_id,
+                    trabalho=work,
+                    tipo="trabalho_atualizado",
+                    titulo="Pedido aceite",
+                    conteudo=f"O pedido #{order.pk} foi aceite pelo laboratório.",
+                    criada_em=now,
+                )
+
+        return Response(
+            {
+                "encomenda_id": order.pk,
+                "trabalho_id": work.pk,
+                "estado": order.estado,
+            }
+        )

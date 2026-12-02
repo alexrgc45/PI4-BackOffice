@@ -1,9 +1,10 @@
-from datetime import datetime, timezone as datetime_timezone
+from datetime import datetime, timedelta, timezone as datetime_timezone
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.files.storage import default_storage
 from django.db import connection
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone as django_timezone
@@ -29,6 +30,7 @@ from .models import (
     TemplateEtapa,
     TipoTrabalho,
     Trabalho,
+    TrabalhoDente,
     TrabalhoMaterial,
     Utilizador,
 )
@@ -49,6 +51,21 @@ class DashboardTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Bem-vindo de volta")
         self.assertContains(response, "/static/js/theme.js")
+
+    def test_role_portal_pages_load(self):
+        collaborator_response = self.client.get("/colaborador/")
+        client_response = self.client.get("/cliente/")
+        messages_response = self.client.get("/mensagens/")
+
+        self.assertEqual(collaborator_response.status_code, 200)
+        self.assertContains(collaborator_response, "Execução e etapas")
+        self.assertContains(collaborator_response, "/static/js/collaborator-portal.js")
+        self.assertEqual(client_response.status_code, 200)
+        self.assertContains(client_response, "Dados de Faturação")
+        self.assertContains(client_response, "/static/js/client-portal.js")
+        self.assertEqual(messages_response.status_code, 200)
+        self.assertContains(messages_response, "Conversas")
+        self.assertContains(messages_response, "/static/js/admin-messages.js")
 
     def test_dashboard_loads(self):
         response = self.client.get("/dashboard/")
@@ -71,6 +88,30 @@ class DashboardTests(TestCase):
         self.assertContains(response, "Resumo do trabalho")
         self.assertContains(response, "/static/js/admin-work-detail.js")
         self.assertContains(response, "Execução")
+        self.assertContains(response, 'id="work-tab-data"')
+        self.assertContains(response, 'aria-controls="work-panel-data"')
+        self.assertContains(response, 'id="work-tab-items"')
+        self.assertContains(response, 'id="work-panel-items"')
+        self.assertContains(response, 'id="work-items-list"')
+        self.assertContains(response, 'id="work-materials-list"')
+        self.assertContains(response, 'id="work-tab-odontogram"')
+        self.assertContains(response, 'id="work-panel-odontogram"')
+        self.assertContains(response, 'id="work-odontogram-upper"')
+        self.assertContains(response, 'id="work-odontogram-lower"')
+        self.assertContains(response, 'id="work-tab-stages"')
+        self.assertContains(response, 'id="work-panel-stages"')
+        self.assertContains(response, 'id="work-stages-list"')
+        self.assertContains(response, 'id="work-tab-content"')
+        self.assertContains(response, 'id="work-panel-content"')
+        self.assertContains(response, 'id="work-content-list"')
+        self.assertContains(response, 'id="work-content-share"')
+        self.assertContains(response, 'id="work-tab-history"')
+        self.assertContains(response, 'id="work-panel-history"')
+        self.assertContains(response, 'id="work-history-list"')
+        self.assertContains(response, "Paciente e entidade responsável")
+        self.assertContains(response, 'id="work-data-demographics"')
+        self.assertEqual(response.content.decode().count('class="work-data-field"'), 6)
+        self.assertContains(response, 'id="work-data-consultation"')
         self.assertContains(response, "Notas de execução")
         self.assertContains(response, "Odontograma")
         self.assertContains(response, "Por definir")
@@ -275,6 +316,7 @@ class WorkAccessApiTests(TransactionTestCase):
         TemplateEtapa,
         Encomenda,
         Trabalho,
+        TrabalhoDente,
         Material,
         TrabalhoMaterial,
         EtapaTrabalho,
@@ -314,6 +356,7 @@ class WorkAccessApiTests(TransactionTestCase):
         Convite.objects.all().delete()
         PermissaoColaborador.objects.all().delete()
         TrabalhoMaterial.objects.all().delete()
+        TrabalhoDente.objects.all().delete()
         Trabalho.objects.all().delete()
         Encomenda.objects.all().delete()
         Material.objects.all().delete()
@@ -591,6 +634,25 @@ class WorkAccessApiTests(TransactionTestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.data), 4)
+
+    def test_work_detail_includes_saved_teeth_and_materials(self):
+        material = Material.objects.create(
+            nome="Dissilicato de lítio",
+            ativo=True,
+        )
+        TrabalhoMaterial.objects.create(
+            trabalho=self.client_work,
+            material=material,
+        )
+        TrabalhoDente.objects.create(trabalho=self.client_work, numero_dente=21)
+        TrabalhoDente.objects.create(trabalho=self.client_work, numero_dente=11)
+        self.api.force_authenticate(user=self.admin)
+
+        response = self.api.get(f"/api/v1/trabalhos/{self.client_work.pk}/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["dentes"], [11, 21])
+        self.assertEqual(response.data["materiais"], ["Dissilicato de lítio"])
 
     def test_only_administrators_can_list_clients(self):
         self.api.force_authenticate(user=self.admin)
@@ -1158,10 +1220,7 @@ class WorkAccessApiTests(TransactionTestCase):
 
         response = self.api.post(
             f"/api/v1/trabalhos/{self.client_work.pk}/execucao/",
-            {
-                "conteudo": "Verificar o ajuste da peça.",
-                "visivel_cliente": True,
-            },
+            {"conteudo": "Verificar o ajuste da peça."},
             format="json",
         )
 
@@ -1174,6 +1233,85 @@ class WorkAccessApiTests(TransactionTestCase):
                 conteudo="Verificar o ajuste da peça.",
                 visivel_cliente=False,
             ).exists()
+        )
+
+    def test_staff_can_share_notes_and_change_their_visibility(self):
+        self.api.force_authenticate(user=self.collaborator)
+        shared_response = self.api.post(
+            f"/api/v1/trabalhos/{self.client_work.pk}/execucao/",
+            {
+                "conteudo": "A peça está pronta para levantamento.",
+                "visivel_cliente": True,
+            },
+            format="json",
+        )
+        private_note = Nota.objects.create(
+            trabalho=self.client_work,
+            autor=self.collaborator,
+            conteudo="Nota interna",
+            visivel_cliente=False,
+            criada_em=django_timezone.now(),
+            atualizada_em=django_timezone.now(),
+        )
+        private_file = Ficheiro.objects.create(
+            trabalho=self.client_work,
+            enviado_por=self.collaborator,
+            nome_original="modelo.stl",
+            chave_armazenamento="trabalhos/visibilidade/modelo.stl",
+            tipo_mime="model/stl",
+            categoria="documento",
+            tamanho_bytes=100,
+            visivel_cliente=False,
+            enviado_em=django_timezone.now(),
+        )
+
+        self.assertEqual(shared_response.status_code, 201)
+        self.assertTrue(shared_response.data["visivel_cliente"])
+        toggle_response = self.api.patch(
+            f"/api/v1/trabalhos/{self.client_work.pk}/conteudo/nota/"
+            f"{private_note.pk}/visibilidade/",
+            {"visivel_cliente": True},
+            format="json",
+        )
+        self.assertEqual(toggle_response.status_code, 200)
+        self.assertTrue(toggle_response.data["visivel_cliente"])
+        file_toggle_response = self.api.patch(
+            f"/api/v1/trabalhos/{self.client_work.pk}/conteudo/ficheiro/"
+            f"{private_file.pk}/visibilidade/",
+            {"visivel_cliente": True},
+            format="json",
+        )
+        self.assertEqual(file_toggle_response.status_code, 200)
+        self.assertTrue(file_toggle_response.data["visivel_cliente"])
+
+        self.api.force_authenticate(user=self.client_one.utilizador)
+        shared_response = self.api.get(
+            f"/api/v1/trabalhos/{self.client_work.pk}/partilhado/"
+        )
+        self.assertEqual(shared_response.status_code, 200)
+        self.assertEqual(
+            {item["conteudo"] for item in shared_response.data["notas"]},
+            {"A peça está pronta para levantamento.", "Nota interna"},
+        )
+        self.assertEqual(
+            [item["id"] for item in shared_response.data["ficheiros"]],
+            [private_file.pk],
+        )
+        self.api.force_authenticate(user=self.collaborator)
+        history_response = self.api.get(
+            f"/api/v1/trabalhos/{self.client_work.pk}/execucao/"
+        )
+        history_titles = {
+            entry["titulo"] for entry in history_response.data["atividade"]
+        }
+        self.assertIn("Nota partilhada com o cliente", history_titles)
+        self.assertIn("Ficheiro partilhado com o cliente", history_titles)
+        self.api.force_authenticate(user=self.client_one.utilizador)
+        self.assertEqual(
+            self.api.get(
+                f"/api/v1/trabalhos/{self.other_client_work.pk}/partilhado/"
+            ).status_code,
+            404,
         )
 
     def test_photograph_upload_is_stored_locally_and_downloaded_authenticated(self):
@@ -1202,6 +1340,186 @@ class WorkAccessApiTests(TransactionTestCase):
                 self.assertEqual(download_response.status_code, 200)
                 self.assertEqual(b"".join(download_response.streaming_content), image_bytes)
                 download_response.close()
+
+    def test_staff_can_delete_uploaded_file_and_keep_deletion_in_history(self):
+        self.api.force_authenticate(user=self.admin)
+
+        with TemporaryDirectory() as media_root:
+            with override_settings(MEDIA_ROOT=media_root):
+                upload_response = self.api.post(
+                    f"/api/v1/trabalhos/{self.client_work.pk}/ficheiros/",
+                    {
+                        "ficheiro": SimpleUploadedFile(
+                            "molde.pdf",
+                            b"%PDF-1.4 test document",
+                            content_type="application/pdf",
+                        )
+                    },
+                    format="multipart",
+                )
+                self.assertEqual(upload_response.status_code, 201)
+                file_record = Ficheiro.objects.get(pk=upload_response.data["id"])
+                self.assertTrue(default_storage.exists(file_record.chave_armazenamento))
+
+                self.api.force_authenticate(user=self.client_one.utilizador)
+                forbidden_response = self.api.delete(
+                    f"/api/v1/trabalhos/{self.client_work.pk}/"
+                    f"ficheiros/{file_record.pk}/"
+                )
+                self.assertEqual(forbidden_response.status_code, 403)
+                self.assertTrue(default_storage.exists(file_record.chave_armazenamento))
+
+                self.api.force_authenticate(user=self.admin)
+                delete_response = self.api.delete(
+                    f"/api/v1/trabalhos/{self.client_work.pk}/"
+                    f"ficheiros/{file_record.pk}/"
+                )
+
+                self.assertEqual(delete_response.status_code, 204)
+                self.assertFalse(
+                    Ficheiro.objects.filter(pk=file_record.pk).exists()
+                )
+                self.assertFalse(default_storage.exists(file_record.chave_armazenamento))
+
+                history_response = self.api.get(
+                    f"/api/v1/trabalhos/{self.client_work.pk}/execucao/"
+                )
+                deleted_event = next(
+                    event
+                    for event in history_response.data["atividade"]
+                    if event["titulo"] == "Ficheiro eliminado"
+                )
+                self.assertIn("molde.pdf", deleted_event["detalhe"])
+                self.assertIn("Interno", deleted_event["detalhe"])
+
+    def test_client_can_download_shared_files_but_not_private_or_other_clients_files(self):
+        self.api.force_authenticate(user=self.admin)
+        with TemporaryDirectory() as media_root:
+            with override_settings(MEDIA_ROOT=media_root):
+                shared_upload = self.api.post(
+                    f"/api/v1/trabalhos/{self.client_work.pk}/ficheiros/",
+                    {
+                        "ficheiro": SimpleUploadedFile(
+                            "scan_intraoral.stl",
+                            b"solid scan\nendsolid scan",
+                            content_type="model/stl",
+                        ),
+                        "visivel_cliente": "true",
+                    },
+                    format="multipart",
+                )
+                private_upload = self.api.post(
+                    f"/api/v1/trabalhos/{self.client_work.pk}/ficheiros/",
+                    {
+                        "ficheiro": SimpleUploadedFile(
+                            "ajuste.stl",
+                            b"solid internal\nendsolid internal",
+                            content_type="model/stl",
+                        ),
+                    },
+                    format="multipart",
+                )
+
+                self.assertEqual(shared_upload.status_code, 201)
+                self.assertEqual(private_upload.status_code, 201)
+                self.assertEqual(
+                    Ficheiro.objects.get(pk=shared_upload.data["id"]).categoria,
+                    "documento",
+                )
+
+                self.api.force_authenticate(user=self.client_one.utilizador)
+                shared_content = self.api.get(
+                    f"/api/v1/trabalhos/{self.client_work.pk}/partilhado/"
+                )
+                self.assertEqual(shared_content.status_code, 200)
+                self.assertEqual(
+                    [item["id"] for item in shared_content.data["ficheiros"]],
+                    [shared_upload.data["id"]],
+                )
+                shared_download = self.api.get(shared_upload.data["url"])
+                self.assertEqual(shared_download.status_code, 200)
+                self.assertEqual(
+                    b"".join(shared_download.streaming_content),
+                    b"solid scan\nendsolid scan",
+                )
+                shared_download.close()
+                self.assertEqual(
+                    self.api.get(private_upload.data["url"]).status_code,
+                    404,
+                )
+
+                self.api.force_authenticate(user=self.client_two.utilizador)
+                self.assertEqual(
+                    self.api.get(shared_upload.data["url"]).status_code,
+                    404,
+                )
+
+    def test_activity_history_includes_acceptance_stages_notes_and_files(self):
+        accepted_at = django_timezone.now() - timedelta(days=2)
+        order = self.client_work.encomenda
+        order.aceite_por = self.admin
+        order.data_aceitacao = accepted_at
+        order.save(update_fields=("aceite_por", "data_aceitacao"))
+
+        stage_at = accepted_at + timedelta(days=1)
+        Auditoria.objects.create(
+            utilizador=self.collaborator,
+            trabalho=self.client_work,
+            origem="backoffice",
+            entidade="etapa_trabalho",
+            entidade_id=1,
+            acao="atualizar",
+            detalhes={
+                "acao": "assumir",
+                "etapa": "Fresagem CAD/CAM",
+                "estado_anterior": "pendente",
+                "estado_novo": "em_progresso",
+                "colaborador_id": self.collaborator.pk,
+            },
+            data_hora=stage_at,
+        )
+        Nota.objects.create(
+            trabalho=self.client_work,
+            autor=self.collaborator,
+            conteudo="Registo interno",
+            visivel_cliente=False,
+            criada_em=stage_at + timedelta(hours=1),
+            atualizada_em=stage_at + timedelta(hours=1),
+        )
+        Ficheiro.objects.create(
+            trabalho=self.client_work,
+            enviado_por=self.collaborator,
+            nome_original="modelo.stl",
+            chave_armazenamento="trabalhos/historico/modelo.stl",
+            tipo_mime="model/stl",
+            categoria="documento",
+            tamanho_bytes=100,
+            visivel_cliente=False,
+            enviado_em=stage_at + timedelta(hours=2),
+        )
+        self.api.force_authenticate(user=self.admin)
+
+        response = self.api.get(
+            f"/api/v1/trabalhos/{self.client_work.pk}/execucao/"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        activity = response.data["atividade"]
+        self.assertEqual(
+            [entry["titulo"] for entry in activity],
+            [
+                "Trabalho aceite",
+                "Etapa assumida",
+                "Nota adicionada",
+                "Ficheiro carregado",
+            ],
+        )
+        self.assertEqual(activity[0]["autor"], "Admin")
+        self.assertEqual(activity[1]["autor"], "Técnico")
+        self.assertIn("Por Iniciar → Em Processamento", activity[1]["detalhe"])
+        self.assertIn("Fresagem CAD/CAM", activity[1]["detalhe"])
+        self.assertIn("modelo.stl", activity[3]["detalhe"])
+        self.assertNotIn("Registo interno", str(activity))
 
     def test_stage_edits_propagate_only_to_open_work_and_preserve_progress(self):
         template = self.create_template_stage("Acabamento", 1)
@@ -1457,3 +1775,253 @@ class WorkAccessApiTests(TransactionTestCase):
         )
 
         self.assertEqual(response.status_code, 403)
+
+    def test_client_can_read_and_update_only_its_billing_profile(self):
+        self.api.force_authenticate(user=self.client_one.utilizador)
+
+        profile_response = self.api.get("/api/v1/cliente/perfil/")
+        update_response = self.api.patch(
+            "/api/v1/cliente/perfil/",
+            {
+                "nome": "Clínica Um",
+                "nif": "999999999",
+                "email_contacto": "faturacao@example.com",
+                "telefone": "210000000",
+                "morada": "Rua do Laboratório, 1",
+            },
+            format="json",
+        )
+
+        self.assertEqual(profile_response.status_code, 200)
+        self.assertEqual(profile_response.data["nif"], "111111111")
+        self.assertEqual(update_response.status_code, 200)
+        self.client_one.refresh_from_db()
+        self.assertEqual(self.client_one.nome, "Clínica Um")
+        self.assertEqual(self.client_one.email_contacto, "faturacao@example.com")
+        self.assertEqual(self.client_one.morada, "Rua do Laboratório, 1")
+
+        self.api.force_authenticate(user=self.collaborator)
+        self.assertEqual(self.api.get("/api/v1/cliente/perfil/").status_code, 403)
+
+    def test_client_request_is_saved_pending_and_hidden_from_collaborator_until_acceptance(self):
+        material = Material.objects.create(nome="Zircónia", ativo=True)
+        template = self.create_template_stage("Fresagem", 1)
+        self.api.force_authenticate(user=self.client_one.utilizador)
+
+        catalog_response = self.api.get("/api/v1/cliente/catalogo/")
+        response = self.api.post(
+            "/api/v1/cliente/pedidos/",
+            {
+                "paciente_nome": "Paciente Pedido",
+                "paciente_idade": 34,
+                "paciente_sexo": "F",
+                "tipo_trabalho_id": self.work_type.pk,
+                "natureza": "Prótese fixa",
+                "material_ids": [material.pk],
+                "dentes": [11, 21],
+                "cor": "A2",
+                "observacoes": "Pedido de teste",
+                "data_proxima_consulta": "2027-01-15",
+            },
+            format="json",
+        )
+
+        self.assertEqual(catalog_response.status_code, 200)
+        self.assertEqual(response.status_code, 201)
+        order = Encomenda.objects.get(pk=response.data["encomenda_id"])
+        work = Trabalho.objects.get(pk=response.data["trabalho_id"])
+        self.assertEqual(order.cliente, self.client_one)
+        self.assertEqual(order.criada_por, self.client_one.utilizador)
+        self.assertEqual(order.estado, "Em Avaliação")
+        self.assertIsNone(order.data_aceitacao)
+        self.assertEqual(work.estado, "Em Avaliação")
+        self.assertEqual(work.natureza, "Prótese fixa")
+        self.assertEqual(work.data_proxima_consulta.isoformat(), "2027-01-15")
+        self.assertEqual(
+            list(TrabalhoMaterial.objects.filter(trabalho=work).values_list("material_id", flat=True)),
+            [material.pk],
+        )
+        self.assertEqual(
+            list(TrabalhoDente.objects.filter(trabalho=work).values_list("numero_dente", flat=True)),
+            [11, 21],
+        )
+        self.assertFalse(EtapaTrabalho.objects.filter(trabalho=work).exists())
+        self.assertTrue(
+            Auditoria.objects.filter(
+                trabalho=work,
+                utilizador=self.client_one.utilizador,
+                detalhes__acao="pedido_cliente_criado",
+            ).exists()
+        )
+        self.assertTrue(
+            Notificacao.objects.filter(
+                utilizador=self.admin,
+                trabalho=work,
+                titulo="Novo pedido de cliente",
+            ).exists()
+        )
+
+        self.api.force_authenticate(user=self.admin)
+        reception_response = self.api.get("/api/v1/encomendas/rececao/")
+        self.assertEqual(reception_response.status_code, 200)
+        reception_work = next(
+            item
+            for item in reception_response.data
+            if item["id"] == order.pk
+        )
+        self.assertEqual(reception_work["tipo_trabalho"], "Coroa")
+        self.assertEqual(reception_work["materiais"], ["Zircónia"])
+        self.assertEqual(reception_work["dentes"], [11, 21])
+        self.assertEqual(reception_work["observacoes"], "Pedido de teste")
+
+        self.api.force_authenticate(user=self.collaborator)
+        collaborator_works = self.api.get("/api/v1/trabalhos/")
+        self.assertNotIn(
+            work.pk,
+            {item["id"] for item in collaborator_works.data},
+        )
+
+    def test_reception_acceptance_starts_the_pending_client_work(self):
+        self.create_template_stage("Acabamento", 1)
+        self.api.force_authenticate(user=self.client_one.utilizador)
+        create_response = self.api.post(
+            "/api/v1/cliente/pedidos/",
+            {
+                "paciente_nome": "Paciente a aceitar",
+                "tipo_trabalho_id": self.work_type.pk,
+                "natureza": "Prótese fixa",
+            },
+            format="json",
+        )
+        self.assertEqual(create_response.status_code, 201)
+        order = Encomenda.objects.get(pk=create_response.data["encomenda_id"])
+        work = Trabalho.objects.get(pk=create_response.data["trabalho_id"])
+
+        self.api.force_authenticate(user=self.admin)
+        accept_response = self.api.post(
+            f"/api/v1/encomendas/rececao/{order.pk}/aceitar/"
+        )
+
+        self.assertEqual(accept_response.status_code, 200)
+        order.refresh_from_db()
+        work.refresh_from_db()
+        self.assertEqual(order.estado, "Aceite")
+        self.assertEqual(order.aceite_por, self.admin)
+        self.assertIsNotNone(order.data_aceitacao)
+        self.assertEqual(work.estado, "em_progresso")
+        stage = EtapaTrabalho.objects.get(trabalho=work)
+        self.assertEqual(stage.nome, "Acabamento")
+        self.assertEqual(stage.estado, "pendente")
+        self.assertTrue(
+            Notificacao.objects.filter(
+                utilizador=self.client_one.utilizador,
+                trabalho=work,
+                titulo="Pedido aceite",
+            ).exists()
+        )
+        self.assertEqual(
+            self.api.post(
+                f"/api/v1/encomendas/rececao/{order.pk}/aceitar/"
+            ).status_code,
+            400,
+        )
+
+    def test_client_and_admin_can_exchange_scoped_messages(self):
+        self.api.force_authenticate(user=self.client_one.utilizador)
+        cross_client_message = self.api.post(
+            "/api/v1/cliente/mensagens/",
+            {
+                "conteudo": "Mensagem fora da clínica",
+                "trabalho_id": self.other_client_work.pk,
+            },
+            format="json",
+        )
+        self.assertEqual(cross_client_message.status_code, 404)
+
+        send_response = self.api.post(
+            "/api/v1/cliente/mensagens/",
+            {"conteudo": "Podem atualizar o estado do pedido?"},
+            format="json",
+        )
+
+        self.assertEqual(send_response.status_code, 201)
+        message = Mensagem.objects.get(pk=send_response.data["id"])
+        self.assertEqual(message.remetente, self.client_one.utilizador)
+        self.assertEqual(message.destinatario, self.admin)
+        self.assertTrue(
+            Notificacao.objects.filter(
+                utilizador=self.admin,
+                mensagem=message,
+                tipo="mensagem",
+            ).exists()
+        )
+
+        self.api.force_authenticate(user=self.admin)
+        admin_list = self.api.get("/api/v1/admin/mensagens/")
+        self.assertEqual(admin_list.status_code, 200)
+        self.assertEqual([item["id"] for item in admin_list.data], [message.pk])
+        reply_response = self.api.post(
+            "/api/v1/admin/mensagens/",
+            {
+                "destinatario_id": self.client_one.utilizador_id,
+                "conteudo": "O pedido está em análise.",
+            },
+            format="json",
+        )
+        self.assertEqual(reply_response.status_code, 201)
+
+        self.api.force_authenticate(user=self.client_one.utilizador)
+        client_list = self.api.get("/api/v1/cliente/mensagens/")
+        self.assertEqual(client_list.status_code, 200)
+        self.assertEqual(len(client_list.data), 2)
+        reply = next(item for item in client_list.data if item["id"] == reply_response.data["id"])
+        read_response = self.api.post(
+            f"/api/v1/cliente/mensagens/{reply['id']}/ler/"
+        )
+        self.assertEqual(read_response.status_code, 200)
+        self.assertIsNotNone(read_response.data["lida_em"])
+
+        self.api.force_authenticate(user=self.client_two.utilizador)
+        self.assertEqual(len(self.api.get("/api/v1/cliente/mensagens/").data), 0)
+        self.assertEqual(self.api.get("/api/v1/admin/mensagens/").status_code, 403)
+
+    def test_collaborator_can_read_completed_work_history_only_when_involved(self):
+        template = self.create_template_stage("Polimento", 1)
+        stage = self.create_work_stage(
+            self.completed_work,
+            template,
+            "Polimento",
+            1,
+            state="concluida",
+        )
+        now = django_timezone.now()
+        RegistoEtapa.objects.create(
+            etapa_trabalho=stage,
+            colaborador_id=self.collaborator.pk,
+            nome_etapa_snapshot="Polimento",
+            resultado="concluido",
+            data_inicio=now - timedelta(hours=2),
+            data_fim=now - timedelta(hours=1),
+        )
+        self.api.force_authenticate(user=self.collaborator)
+
+        completed_response = self.api.get("/api/v1/trabalhos/realizados/")
+        detail_response = self.api.get(
+            f"/api/v1/trabalhos/{self.completed_work.pk}/"
+        )
+        execution_response = self.api.get(
+            f"/api/v1/trabalhos/{self.completed_work.pk}/execucao/"
+        )
+        unrelated_response = self.api.get(
+            f"/api/v1/trabalhos/{self.review_work.pk}/"
+        )
+
+        self.assertEqual(completed_response.status_code, 200)
+        self.assertEqual(
+            [item["id"] for item in completed_response.data],
+            [self.completed_work.pk],
+        )
+        self.assertEqual(detail_response.status_code, 200)
+        self.assertEqual(execution_response.status_code, 200)
+        self.assertEqual(execution_response.data["historico"][0]["etapa"], "Polimento")
+        self.assertEqual(unrelated_response.status_code, 404)

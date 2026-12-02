@@ -42,12 +42,16 @@
                         <th scope="col">Pedido</th>
                         <th scope="col">Paciente</th>
                         <th scope="col">Clínica</th>
+                        <th scope="col">Tipo de trabalho</th>
+                        <th scope="col">Materiais</th>
                         <th scope="col">Data de receção</th>
                         <th scope="col">Estado</th>
+                        <th scope="col">Detalhes</th>
+                        <th scope="col">Ação</th>
                     </tr>
                 </thead>
                 <tbody id="reception-rows">
-                    <tr><td class="table-placeholder" colspan="5">A carregar pedidos…</td></tr>
+                    <tr><td class="table-placeholder" colspan="9">A carregar pedidos…</td></tr>
                 </tbody>
             </table>
         </div>
@@ -56,5 +60,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script type="module" src="{% static 'js/admin-reception.js' %}"></script>
+<script type="module" src="{% static 'js/admin-reception.js' %}?v=20261202-0001"></script>
 {% endblock %}

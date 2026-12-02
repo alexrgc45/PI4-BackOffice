@@ -1,0 +1,36 @@
+{% extends "core/admin_base.html" %}
+{% load static %}
+
+{% block title %}Mensagens | Laboratório{% endblock %}
+{% block breadcrumb_label %}Mensagens de clientes{% endblock %}
+
+{% block admin_content %}
+<section aria-labelledby="page-title" class="admin-messages-page">
+    <div class="page-heading">
+        <div><p class="eyebrow">COMUNICAÇÃO COM CLIENTES</p><h1 id="page-title">Mensagens</h1><p class="page-subtitle">Acompanha e responde às mensagens enviadas pelos clientes.</p></div>
+        <button class="btn btn-outline-light" id="admin-messages-refresh" type="button">Atualizar</button>
+    </div>
+    <p class="dashboard-status" id="admin-messages-status" role="status" aria-live="polite">A carregar mensagens…</p>
+    <div class="admin-messages-layout">
+        <section class="panel admin-message-inbox">
+            <div class="panel-heading"><div><p class="eyebrow">CAIXA DE ENTRADA</p><h2>Conversas</h2></div><span class="panel-count" id="admin-message-count">0</span></div>
+            <div id="admin-message-threads" class="admin-message-threads"></div>
+        </section>
+        <section class="panel admin-message-conversation">
+            <header class="admin-message-conversation-heading" id="admin-conversation-heading"><h2>Seleciona uma conversa</h2></header>
+            <div class="admin-message-thread" id="admin-message-thread"><p class="portal-empty-state">As mensagens selecionadas serão apresentadas aqui.</p></div>
+            <form class="admin-message-compose" id="admin-message-form">
+                <label for="admin-message-work">Associar a um trabalho (opcional)</label>
+                <select class="form-select" name="trabalho_id" id="admin-message-work"><option value="">Mensagem geral</option></select>
+                <label for="admin-message-content">Resposta</label>
+                <textarea class="form-control" name="conteudo" id="admin-message-content" rows="3" maxlength="10000" required></textarea>
+                <button class="btn btn-gold" id="admin-message-send" type="submit" disabled>Enviar resposta</button>
+            </form>
+        </section>
+    </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="{% static 'js/admin-messages.js' %}?v=20261203-0001"></script>
+{% endblock %}

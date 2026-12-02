@@ -14,6 +14,7 @@
             <p class="sidebar-label" id="sidebar-title">ADMINISTRAÇÃO</p>
             <nav class="sidebar-nav" aria-label="Navegação principal">
                 <a class="sidebar-link{% if active_page == 'dashboard' %} active{% endif %}"
+                   data-admin-only
                    href="{% url 'core:dashboard' %}"
                    {% if active_page == 'dashboard' %}aria-current="page"{% endif %}>
                     <span class="nav-mark" aria-hidden="true">01</span>
@@ -26,67 +27,84 @@
                     <span>Trabalhos</span>
                 </a>
                 <a class="sidebar-link{% if active_page == 'create_work' %} active{% endif %}"
+                   data-admin-only
                    href="{% url 'core:create_work' %}"
                    {% if active_page == 'create_work' %}aria-current="page"{% endif %}>
                     <span class="nav-mark" aria-hidden="true">03</span>
                     <span>Criar trabalho</span>
                 </a>
                 <a class="sidebar-link{% if active_page == 'reception' %} active{% endif %}"
+                   data-reception-link
                    href="{% url 'core:reception_work_list' %}"
                    {% if active_page == 'reception' %}aria-current="page"{% endif %}>
                     <span class="nav-mark" aria-hidden="true">04</span>
                     <span>Receção de trabalhos</span>
                 </a>
                 <a class="sidebar-link{% if active_page == 'history' %} active{% endif %}"
+                   data-admin-only
                    href="{% url 'core:history' %}"
                    {% if active_page == 'history' %}aria-current="page"{% endif %}>
                     <span class="nav-mark" aria-hidden="true">05</span>
                     <span>Histórico</span>
                 </a>
                 <a class="sidebar-link{% if active_page == 'clients' %} active{% endif %}"
+                   data-admin-only
                    href="{% url 'core:client_list' %}"
                    {% if active_page == 'clients' %}aria-current="page"{% endif %}>
                     <span class="nav-mark" aria-hidden="true">06</span>
                     <span>Clientes</span>
                 </a>
                 <a class="sidebar-link{% if active_page == 'collaborators' %} active{% endif %}"
+                   data-admin-only
                    href="{% url 'core:collaborator_list' %}"
                    {% if active_page == 'collaborators' %}aria-current="page"{% endif %}>
                     <span class="nav-mark" aria-hidden="true">07</span>
                     <span>Colaboradores</span>
                 </a>
                 <a class="sidebar-link{% if active_page == 'pending_users' %} active{% endif %}"
+                   data-admin-only
                    href="{% url 'core:pending_user_list' %}"
                    {% if active_page == 'pending_users' %}aria-current="page"{% endif %}>
                     <span class="nav-mark" aria-hidden="true">08</span>
                     <span>Aceitar utilizadores</span>
                 </a>
                 <a class="sidebar-link{% if active_page == 'notifications' %} active{% endif %}"
+                   data-admin-only
                    href="{% url 'core:notification_list' %}"
                    {% if active_page == 'notifications' %}aria-current="page"{% endif %}>
                     <span class="nav-mark" aria-hidden="true">09</span>
                     <span>Notificações</span>
                 </a>
+                <a class="sidebar-link{% if active_page == 'messages' %} active{% endif %}"
+                   data-admin-only
+                   href="{% url 'core:admin_messages' %}"
+                   {% if active_page == 'messages' %}aria-current="page"{% endif %}>
+                    <span class="nav-mark" aria-hidden="true">10</span>
+                    <span>Mensagens</span>
+                </a>
                 <a class="sidebar-link{% if active_page == 'permissions' %} active{% endif %}"
+                   data-admin-only
                    href="{% url 'core:permission_list' %}"
                    {% if active_page == 'permissions' %}aria-current="page"{% endif %}>
-                    <span class="nav-mark" aria-hidden="true">10</span>
+                    <span class="nav-mark" aria-hidden="true">11</span>
                     <span>Permissões</span>
                 </a>
                 <a class="sidebar-link{% if active_page == 'stages' %} active{% endif %}"
+                   data-admin-only
                    href="{% url 'core:stage_configuration' %}"
                    {% if active_page == 'stages' %}aria-current="page"{% endif %}>
-                    <span class="nav-mark" aria-hidden="true">11</span>
+                    <span class="nav-mark" aria-hidden="true">12</span>
                     <span>Configuração de etapas</span>
                 </a>
             </nav>
 
             <div class="sidebar-bottom">
                 <a class="sidebar-user sidebar-profile-link{% if active_page == 'profile' %} active{% endif %}"
+                   data-admin-only
                    href="{% url 'core:admin_profile' %}"
                    aria-label="Abrir perfil do administrador"
                    {% if active_page == 'profile' %}aria-current="page"{% endif %}>
-                    <span class="user-avatar" aria-hidden="true">AD</span>
+                    <span class="user-avatar" id="sidebar-avatar" aria-hidden="true">AD</span>
                     <span class="user-details">
                         <strong id="sidebar-name">Administrador</strong>
                         <span id="sidebar-email">A carregar perfil…</span>

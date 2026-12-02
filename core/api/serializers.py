@@ -9,11 +9,13 @@ from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from core.models import (
+    Administrador,
     Cliente,
     Colaborador,
     Encomenda,
     EtapaTrabalho,
     Material,
+    Mensagem,
     MedicoResponsavel,
     Notificacao,
     PermissaoColaborador,
@@ -95,10 +97,11 @@ class TokenRefreshSerializer(serializers.Serializer):
 class CurrentUserSerializer(serializers.ModelSerializer):
     perfil = serializers.SerializerMethodField()
     permissoes = serializers.SerializerMethodField()
+    nome = serializers.SerializerMethodField()
 
     class Meta:
         model = Utilizador
-        fields = ("id", "email", "ativo", "perfil", "permissoes")
+        fields = ("id", "email", "ativo", "perfil", "permissoes", "nome")
         read_only_fields = fields
 
     def get_perfil(self, user):
@@ -106,6 +109,21 @@ class CurrentUserSerializer(serializers.ModelSerializer):
 
     def get_permissoes(self, user):
         return get_user_permissions(user)
+
+    def get_nome(self, user):
+        role = get_user_role(user)
+        profile_models = {
+            "administrador": Administrador,
+            "colaborador": Colaborador,
+            "cliente": Cliente,
+        }
+        profile_model = profile_models.get(role)
+        if profile_model is None:
+            return user.email
+        profile_name = profile_model.objects.filter(
+            utilizador_id=user.pk
+        ).values_list("nome", flat=True).first()
+        return profile_name or user.email
 
 
 class AdminProfileSerializer(serializers.Serializer):
@@ -218,6 +236,20 @@ class ClienteDetailSerializer(ClienteSerializer):
         if client.utilizador_id:
             return client.utilizador.email
         return None
+
+
+class ClientePortalProfileSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Cliente
+        fields = ("nome", "nif", "email_contacto", "telefone", "morada")
+
+    def validate_nif(self, value):
+        queryset = Cliente.objects.filter(nif=value)
+        if self.instance is not None:
+            queryset = queryset.exclude(pk=self.instance.pk)
+        if queryset.exists():
+            raise serializers.ValidationError("Este NIF já está associado a outra clínica.")
+        return value
 
 
 class MedicoResponsavelNamesField(serializers.ListField):
@@ -537,7 +569,24 @@ class TemplateEtapaCreateSerializer(serializers.ModelSerializer):
         extra_kwargs = {"nome_etapa": {"trim_whitespace": True}}
 
 
-class TrabalhoSerializer(serializers.ModelSerializer):
+class TrabalhoDentesSerializerMixin:
+    def get_fields(self):
+        fields = super().get_fields()
+        view = self.context.get("view")
+        if view is not None and getattr(view, "action", None) != "retrieve":
+            fields.pop("dentes", None)
+        return fields
+
+    def get_dentes(self, trabalho):
+        return list(
+            TrabalhoDente.objects.filter(trabalho_id=trabalho.pk)
+            .order_by("numero_dente")
+            .values_list("numero_dente", flat=True)
+        )
+
+
+class TrabalhoSerializer(TrabalhoDentesSerializerMixin, serializers.ModelSerializer):
+    dentes = serializers.SerializerMethodField()
     paciente_nome = serializers.CharField(source="encomenda.paciente_nome", read_only=True)
     cliente_nome = serializers.CharField(source="encomenda.cliente.nome", read_only=True)
     paciente_idade = serializers.IntegerField(
@@ -568,6 +617,7 @@ class TrabalhoSerializer(serializers.ModelSerializer):
             "cor",
             "observacoes",
             "materiais",
+            "dentes",
             "estado",
             "data_limite",
             "data_proxima_consulta",
@@ -592,7 +642,11 @@ class TrabalhoSerializer(serializers.ModelSerializer):
         }.get(trabalho.estado, trabalho.estado)
 
 
-class TrabalhoDetalheViewSerializer(serializers.ModelSerializer):
+class TrabalhoDetalheViewSerializer(
+    TrabalhoDentesSerializerMixin,
+    serializers.ModelSerializer,
+):
+    dentes = serializers.SerializerMethodField()
     encomenda = serializers.IntegerField(read_only=True)
     estado = serializers.SerializerMethodField()
 
@@ -610,6 +664,7 @@ class TrabalhoDetalheViewSerializer(serializers.ModelSerializer):
             "cor",
             "observacoes",
             "materiais",
+            "dentes",
             "estado",
             "data_limite",
             "data_proxima_consulta",
@@ -659,6 +714,16 @@ class TrabalhoCreateSerializer(serializers.Serializer):
 
 class NotaExecucaoCreateSerializer(serializers.Serializer):
     conteudo = serializers.CharField(max_length=5000, allow_blank=False)
+    visivel_cliente = serializers.BooleanField(required=False, default=False)
+
+
+class TrabalhoFicheiroUploadSerializer(serializers.Serializer):
+    ficheiro = serializers.FileField()
+    visivel_cliente = serializers.BooleanField(required=False, default=False)
+
+
+class ConteudoClienteVisibilitySerializer(serializers.Serializer):
+    visivel_cliente = serializers.BooleanField()
 
 
 class EtapaExecucaoActionSerializer(serializers.Serializer):
@@ -727,6 +792,114 @@ class EtapaExecucaoActionSerializer(serializers.Serializer):
         return attrs
 
 
+VALID_TOOTH_NUMBERS = frozenset(
+    (
+        11, 12, 13, 14, 15, 16, 17, 18,
+        21, 22, 23, 24, 25, 26, 27, 28,
+        31, 32, 33, 34, 35, 36, 37, 38,
+        41, 42, 43, 44, 45, 46, 47, 48,
+    )
+)
+
+
+class ClientePedidoCreateSerializer(serializers.Serializer):
+    paciente_nome = serializers.CharField(max_length=255, trim_whitespace=True)
+    paciente_idade = serializers.IntegerField(
+        min_value=0,
+        max_value=150,
+        required=False,
+        allow_null=True,
+    )
+    paciente_sexo = serializers.ChoiceField(
+        choices=("M", "F", "outro"),
+        required=False,
+        default="outro",
+    )
+    tipo_trabalho_id = serializers.PrimaryKeyRelatedField(
+        source="tipo_trabalho",
+        queryset=TipoTrabalho.objects.filter(ativo=True),
+    )
+    natureza = serializers.CharField(max_length=100, trim_whitespace=True)
+    material_ids = serializers.PrimaryKeyRelatedField(
+        source="materiais",
+        queryset=Material.objects.filter(ativo=True),
+        many=True,
+        required=False,
+    )
+    dentes = serializers.ListField(
+        child=serializers.IntegerField(),
+        required=False,
+        allow_empty=True,
+        max_length=32,
+    )
+    cor = serializers.CharField(max_length=50, required=False, allow_blank=True)
+    observacoes = serializers.CharField(
+        max_length=5000,
+        required=False,
+        allow_blank=True,
+        trim_whitespace=True,
+    )
+    data_proxima_consulta = serializers.DateField(required=False, allow_null=True)
+
+    def validate_paciente_nome(self, value):
+        if not value:
+            raise serializers.ValidationError("Indica o nome do paciente.")
+        return value
+
+    def validate_natureza(self, value):
+        if not value:
+            raise serializers.ValidationError("Indica a natureza do trabalho.")
+        return value
+
+    def validate_material_ids(self, value):
+        ids = [material.pk for material in value]
+        if len(ids) != len(set(ids)):
+            raise serializers.ValidationError("Cada material só pode ser selecionado uma vez.")
+        return value
+
+    def validate_dentes(self, value):
+        if len(value) != len(set(value)):
+            raise serializers.ValidationError("Cada dente só pode ser selecionado uma vez.")
+        invalid_teeth = sorted(set(value) - VALID_TOOTH_NUMBERS)
+        if invalid_teeth:
+            raise serializers.ValidationError(
+                f"Número de dente inválido: {', '.join(map(str, invalid_teeth))}."
+            )
+        return value
+
+
+class PortalMessageCreateSerializer(serializers.Serializer):
+    conteudo = serializers.CharField(max_length=10000, allow_blank=False, trim_whitespace=True)
+    trabalho_id = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+
+
+class AdminPortalMessageCreateSerializer(PortalMessageCreateSerializer):
+    destinatario_id = serializers.IntegerField(min_value=1)
+
+
+class PortalMessageSerializer(serializers.ModelSerializer):
+    remetente_id = serializers.IntegerField(read_only=True)
+    remetente_email = serializers.CharField(source="remetente.email", read_only=True)
+    destinatario_id = serializers.IntegerField(read_only=True)
+    destinatario_email = serializers.CharField(source="destinatario.email", read_only=True)
+    trabalho_id = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = Mensagem
+        fields = (
+            "id",
+            "remetente_id",
+            "remetente_email",
+            "destinatario_id",
+            "destinatario_email",
+            "trabalho_id",
+            "conteudo",
+            "enviada_em",
+            "lida_em",
+        )
+        read_only_fields = fields
+
+
 class AdminWorkCreateSerializer(serializers.Serializer):
     cliente = serializers.PrimaryKeyRelatedField(
         queryset=Cliente.objects.filter(ativo=True)
@@ -761,14 +934,7 @@ class AdminWorkCreateSerializer(serializers.Serializer):
         max_length=5,
     )
 
-    valid_teeth = frozenset(
-        (
-            11, 12, 13, 14, 15, 16, 17, 18,
-            21, 22, 23, 24, 25, 26, 27, 28,
-            31, 32, 33, 34, 35, 36, 37, 38,
-            41, 42, 43, 44, 45, 46, 47, 48,
-        )
-    )
+    valid_teeth = VALID_TOOTH_NUMBERS
 
     def validate_paciente_nome(self, value):
         if not value:
@@ -897,6 +1063,14 @@ class PermissaoColaboradorSerializer(serializers.ModelSerializer):
 
 class EncomendaRececaoSerializer(serializers.ModelSerializer):
     cliente_nome = serializers.CharField(source="cliente.nome", read_only=True)
+    trabalho_id = serializers.SerializerMethodField()
+    tipo_trabalho = serializers.SerializerMethodField()
+    natureza = serializers.SerializerMethodField()
+    materiais = serializers.SerializerMethodField()
+    dentes = serializers.SerializerMethodField()
+    cor = serializers.SerializerMethodField()
+    data_proxima_consulta = serializers.SerializerMethodField()
+    observacoes = serializers.SerializerMethodField()
 
     class Meta:
         model = Encomenda
@@ -909,5 +1083,58 @@ class EncomendaRececaoSerializer(serializers.ModelSerializer):
             "paciente_sexo",
             "estado",
             "data_criacao",
+            "trabalho_id",
+            "tipo_trabalho",
+            "natureza",
+            "materiais",
+            "dentes",
+            "cor",
+            "data_proxima_consulta",
+            "observacoes",
         )
         read_only_fields = fields
+
+    def get_trabalho(self, order):
+        return next(iter(order.trabalho_set.all()), None)
+
+    def get_trabalho_id(self, order):
+        work = self.get_trabalho(order)
+        return work.pk if work else None
+
+    def get_tipo_trabalho(self, order):
+        work = self.get_trabalho(order)
+        return work.tipo_trabalho.nome if work else None
+
+    def get_natureza(self, order):
+        work = self.get_trabalho(order)
+        return work.natureza if work else None
+
+    def get_materiais(self, order):
+        work = self.get_trabalho(order)
+        if work is None:
+            return []
+        return [
+            item.material.nome
+            for item in work.trabalhomaterial_set.all()
+        ]
+
+    def get_dentes(self, order):
+        work = self.get_trabalho(order)
+        if work is None:
+            return []
+        return sorted(
+            item.numero_dente
+            for item in work.trabalhodente_set.all()
+        )
+
+    def get_cor(self, order):
+        work = self.get_trabalho(order)
+        return work.cor if work else None
+
+    def get_data_proxima_consulta(self, order):
+        work = self.get_trabalho(order)
+        return work.data_proxima_consulta if work else None
+
+    def get_observacoes(self, order):
+        work = self.get_trabalho(order)
+        return work.observacoes if work else None
