@@ -23,6 +23,7 @@ from .models import (
     Ficheiro,
     Material,
     Mensagem,
+    MedicoResponsavel,
     Notificacao,
     Nota,
     PermissaoColaborador,
@@ -672,6 +673,18 @@ class WorkAccessApiTests(TransactionTestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.data), 4)
+        client_ids_by_name = {
+            item["cliente_nome"]: item["cliente_id"]
+            for item in response.data
+        }
+        self.assertEqual(
+            client_ids_by_name[self.client_one.nome],
+            self.client_one.pk,
+        )
+        self.assertEqual(
+            client_ids_by_name[self.client_two.nome],
+            self.client_two.pk,
+        )
 
     def test_work_detail_includes_saved_teeth_and_materials(self):
         material = Material.objects.create(
@@ -693,11 +706,20 @@ class WorkAccessApiTests(TransactionTestCase):
         self.assertEqual(response.data["materiais"], ["Dissilicato de lítio"])
 
     def test_only_administrators_can_list_clients(self):
+        MedicoResponsavel.objects.create(
+            cliente=self.client_one,
+            nome="Dra. Teste",
+        )
         self.api.force_authenticate(user=self.admin)
 
         response = self.api.get("/api/v1/clientes/")
 
         self.assertEqual(response.status_code, 200)
+        first_client = next(
+            item for item in response.data if item["id"] == self.client_one.pk
+        )
+        self.assertEqual(first_client["email_contacto"], self.client_one.utilizador.email)
+        self.assertEqual(first_client["medicos_responsaveis"], ["Dra. Teste"])
         self.assertEqual(
             {item["id"] for item in response.data},
             {self.client_one.pk, self.client_two.pk},
@@ -707,6 +729,7 @@ class WorkAccessApiTests(TransactionTestCase):
             {
                 "id",
                 "nome",
+                "medicos_responsaveis",
                 "nif",
                 "email_contacto",
                 "telefone",

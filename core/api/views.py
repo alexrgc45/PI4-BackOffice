@@ -472,7 +472,11 @@ class ClienteListView(generics.ListAPIView):
     permission_classes = (IsAdministrator,)
 
     def get_queryset(self):
-        return Cliente.objects.order_by("nome", "pk")
+        return (
+            Cliente.objects.select_related("utilizador")
+            .prefetch_related("medicos_responsaveis")
+            .order_by("nome", "pk")
+        )
 
 
 class ColaboradorListView(generics.ListAPIView):

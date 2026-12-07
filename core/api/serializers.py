@@ -202,6 +202,7 @@ class AdminPasswordChangeSerializer(serializers.Serializer):
 
 
 class ClienteSerializer(serializers.ModelSerializer):
+    email_contacto = serializers.SerializerMethodField()
     medicos_responsaveis = serializers.SlugRelatedField(
         many=True,
         read_only=True,
@@ -222,20 +223,18 @@ class ClienteSerializer(serializers.ModelSerializer):
         )
         read_only_fields = fields
 
-
-class ClienteDetailSerializer(ClienteSerializer):
-    email_contacto = serializers.SerializerMethodField()
-
-    class Meta(ClienteSerializer.Meta):
-        fields = ClienteSerializer.Meta.fields + ("morada",)
-        read_only_fields = fields
-
     def get_email_contacto(self, client):
         if client.email_contacto:
             return client.email_contacto
         if client.utilizador_id:
             return client.utilizador.email
         return None
+
+
+class ClienteDetailSerializer(ClienteSerializer):
+    class Meta(ClienteSerializer.Meta):
+        fields = ClienteSerializer.Meta.fields + ("morada",)
+        read_only_fields = fields
 
 
 class ClientePortalProfileSerializer(serializers.ModelSerializer):
@@ -587,6 +586,10 @@ class TrabalhoDentesSerializerMixin:
 
 class TrabalhoSerializer(TrabalhoDentesSerializerMixin, serializers.ModelSerializer):
     dentes = serializers.SerializerMethodField()
+    cliente_id = serializers.IntegerField(
+        source="encomenda.cliente_id",
+        read_only=True,
+    )
     paciente_nome = serializers.CharField(source="encomenda.paciente_nome", read_only=True)
     cliente_nome = serializers.CharField(source="encomenda.cliente.nome", read_only=True)
     paciente_idade = serializers.IntegerField(
@@ -608,6 +611,7 @@ class TrabalhoSerializer(TrabalhoDentesSerializerMixin, serializers.ModelSeriali
         fields = (
             "id",
             "encomenda",
+            "cliente_id",
             "cliente_nome",
             "paciente_nome",
             "paciente_idade",
@@ -660,6 +664,7 @@ class TrabalhoDetalheViewSerializer(
         fields = (
             "id",
             "encomenda",
+            "cliente_id",
             "cliente_nome",
             "paciente_nome",
             "paciente_idade",
