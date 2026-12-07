@@ -63,6 +63,12 @@ class DashboardTests(TestCase):
         self.assertEqual(client_response.status_code, 200)
         self.assertContains(client_response, "Dados de Faturação")
         self.assertContains(client_response, "/static/js/client-portal.js")
+        self.assertEqual(
+            client_response.content.count(b'data-client-view-button="new-order"'),
+            2,
+        )
+        self.assertContains(client_response, 'id="client-order-type-tabs"')
+        self.assertContains(client_response, 'id="client-order-odontogram"')
         self.assertEqual(messages_response.status_code, 200)
         self.assertContains(messages_response, "Conversas")
         self.assertContains(messages_response, "/static/js/admin-messages.js")
@@ -382,12 +388,12 @@ class WorkAccessApiTests(TransactionTestCase):
         self.client_work = self.create_work(self.client_one, "Por Iniciar")
         self.other_client_work = self.create_work(self.client_two, "Por Iniciar")
         self.completed_work = self.create_work(self.client_one, "Concluído")
-        self.review_work = self.create_work(self.client_one, "Em Avaliação")
+        self.review_work = self.create_work(self.client_one, "pendente")
         self.pending_order = Encomenda.objects.create(
             cliente=self.client_one,
             criada_por=self.admin,
             paciente_nome="Novo pedido",
-            estado="Em Avaliação",
+            estado="pendente",
             data_criacao=django_timezone.now(),
         )
 
@@ -475,7 +481,7 @@ class WorkAccessApiTests(TransactionTestCase):
             cliente=client,
             criada_por=self.admin,
             paciente_nome=f"Paciente {client.pk} {state}",
-            estado="Aceite",
+            estado="aceite",
             data_criacao=now,
         )
         return Trabalho.objects.create(
@@ -1678,7 +1684,7 @@ class WorkAccessApiTests(TransactionTestCase):
             cliente=profile,
             criada_por=self.admin,
             paciente_nome="Paciente",
-            estado="Aceite",
+            estado="aceite",
             data_criacao=django_timezone.now(),
         )
         self.api.force_authenticate(user=self.admin)
@@ -1750,6 +1756,15 @@ class WorkAccessApiTests(TransactionTestCase):
         self.assertEqual(PermissaoColaborador.objects.count(), 0)
 
     def test_reception_permission_exposes_only_pending_orders(self):
+        Encomenda.objects.create(
+            cliente=self.client_one,
+            criada_por=self.admin,
+            aceite_por=self.admin,
+            paciente_nome="Pedido já aceite",
+            estado="pendente",
+            data_criacao=django_timezone.now(),
+            data_aceitacao=django_timezone.now(),
+        )
         PermissaoColaborador.objects.create(
             colaborador_id=self.collaborator.pk,
             codigo=PermissaoColaborador.Codigo.RECECAO_TRABALHOS,
@@ -1822,6 +1837,8 @@ class WorkAccessApiTests(TransactionTestCase):
                 "cor": "A2",
                 "observacoes": "Pedido de teste",
                 "data_proxima_consulta": "2027-01-15",
+                "data_limite": "2027-01-10",
+                "prioridade": "Urgente",
             },
             format="json",
         )
@@ -1832,11 +1849,13 @@ class WorkAccessApiTests(TransactionTestCase):
         work = Trabalho.objects.get(pk=response.data["trabalho_id"])
         self.assertEqual(order.cliente, self.client_one)
         self.assertEqual(order.criada_por, self.client_one.utilizador)
-        self.assertEqual(order.estado, "Em Avaliação")
+        self.assertEqual(order.estado, "pendente")
         self.assertIsNone(order.data_aceitacao)
-        self.assertEqual(work.estado, "Em Avaliação")
+        self.assertEqual(work.estado, "pendente")
         self.assertEqual(work.natureza, "Prótese fixa")
+        self.assertEqual(work.data_limite.isoformat(), "2027-01-10")
         self.assertEqual(work.data_proxima_consulta.isoformat(), "2027-01-15")
+        self.assertEqual(work.observacoes, "[Urgente] Pedido de teste")
         self.assertEqual(
             list(TrabalhoMaterial.objects.filter(trabalho=work).values_list("material_id", flat=True)),
             [material.pk],
@@ -1860,6 +1879,10 @@ class WorkAccessApiTests(TransactionTestCase):
                 titulo="Novo pedido de cliente",
             ).exists()
         )
+        self.api.force_authenticate(user=self.client_one.utilizador)
+        client_works = self.api.get("/api/v1/trabalhos/")
+        client_work = next(item for item in client_works.data if item["id"] == work.pk)
+        self.assertEqual(client_work["estado"], "Em Avaliação")
 
         self.api.force_authenticate(user=self.admin)
         reception_response = self.api.get("/api/v1/encomendas/rececao/")
@@ -1870,9 +1893,11 @@ class WorkAccessApiTests(TransactionTestCase):
             if item["id"] == order.pk
         )
         self.assertEqual(reception_work["tipo_trabalho"], "Coroa")
+        self.assertEqual(reception_work["estado"], "Em Avaliação")
         self.assertEqual(reception_work["materiais"], ["Zircónia"])
         self.assertEqual(reception_work["dentes"], [11, 21])
-        self.assertEqual(reception_work["observacoes"], "Pedido de teste")
+        self.assertEqual(reception_work["data_limite"].isoformat(), "2027-01-10")
+        self.assertEqual(reception_work["observacoes"], "[Urgente] Pedido de teste")
 
         self.api.force_authenticate(user=self.collaborator)
         collaborator_works = self.api.get("/api/v1/trabalhos/")
@@ -1905,7 +1930,7 @@ class WorkAccessApiTests(TransactionTestCase):
         self.assertEqual(accept_response.status_code, 200)
         order.refresh_from_db()
         work.refresh_from_db()
-        self.assertEqual(order.estado, "Aceite")
+        self.assertEqual(order.estado, "aceite")
         self.assertEqual(order.aceite_por, self.admin)
         self.assertIsNotNone(order.data_aceitacao)
         self.assertEqual(work.estado, "em_progresso")
@@ -1924,6 +1949,12 @@ class WorkAccessApiTests(TransactionTestCase):
                 f"/api/v1/encomendas/rececao/{order.pk}/aceitar/"
             ).status_code,
             400,
+        )
+        self.api.force_authenticate(user=self.collaborator)
+        collaborator_works = self.api.get("/api/v1/trabalhos/")
+        self.assertIn(
+            work.pk,
+            {item["id"] for item in collaborator_works.data},
         )
 
     def test_client_and_admin_can_exchange_scoped_messages(self):

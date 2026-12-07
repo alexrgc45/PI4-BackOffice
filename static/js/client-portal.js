@@ -9,6 +9,8 @@ let profile;
 let works = [];
 let messages = [];
 let selectedWorkId = null;
+const selectedMaterials = new Map();
+const selectedTeeth = new Set();
 
 document.querySelector("#client-logout").addEventListener("click", () => {
     clearSession();
@@ -20,6 +22,32 @@ navButtons.forEach((button) => {
 });
 
 document.querySelector("#client-order-form").addEventListener("submit", submitOrder);
+document.querySelector("#client-order-cancel").addEventListener("click", () => showView("overview"));
+document.querySelector("#client-order-type-tabs").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-type-id]");
+    if (button) {
+        selectWorkType(button.dataset.typeId);
+    }
+});
+document.querySelector("#client-order-nature-toggle").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-nature]");
+    if (!button) {
+        return;
+    }
+    document.querySelector("#client-order-nature").value = button.dataset.nature;
+    document.querySelectorAll("#client-order-nature-toggle [data-nature]").forEach((option) => {
+        const selected = option === button;
+        option.classList.toggle("selected", selected);
+        option.setAttribute("aria-pressed", String(selected));
+    });
+});
+document.querySelector("#client-order-add-material").addEventListener("click", addSelectedMaterial);
+document.querySelector("#client-order-material-select").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+        event.preventDefault();
+        addSelectedMaterial();
+    }
+});
 document.querySelector("#client-message-form").addEventListener("submit", submitMessage);
 document.querySelector("#client-billing-form").addEventListener("submit", saveBillingProfile);
 document.querySelector("#client-all-orders").addEventListener("click", handleOrderClick);
@@ -85,6 +113,7 @@ function updateProfileUI() {
     document.querySelector("#client-greeting-name").textContent = clinicName;
     document.querySelector("#client-clinic-name").textContent = clinicName;
     document.querySelector("#client-clinic-tag").textContent = clinicName.toLocaleUpperCase("pt-PT");
+    document.querySelector("#client-order-clinic").value = clinicName;
     const avatar = initials(clinicName, email);
     document.querySelector("#client-avatar").textContent = avatar;
     const form = document.querySelector("#client-billing-form");
@@ -265,21 +294,102 @@ async function downloadSharedFile(file) {
     }
 }
 
-function renderCatalog(catalog) {
-    const typeSelect = document.querySelector("#client-order-type");
-    typeSelect.replaceChildren(makeElement("option", "", "Seleciona o tipo de trabalho"));
-    typeSelect.firstElementChild.value = "";
-    (catalog.tipos_trabalho || []).forEach((item) => {
-        const option = makeElement("option", "", item.nome);
-        option.value = String(item.id);
-        typeSelect.append(option);
+function selectWorkType(typeId) {
+    document.querySelector("#client-order-type-id").value = typeId;
+    document.querySelectorAll("#client-order-type-tabs [data-type-id]").forEach((button) => {
+        const selected = button.dataset.typeId === typeId;
+        button.classList.toggle("selected", selected);
+        button.setAttribute("aria-pressed", String(selected));
     });
-    const materialSelect = document.querySelector("#client-order-materials");
+}
+
+function renderMaterials() {
+    const container = document.querySelector("#client-order-selected-materials");
+    container.replaceChildren();
+    for (const [id, name] of selectedMaterials) {
+        const chip = makeElement("span", "selected-item");
+        const label = makeElement("span", "", name);
+        const remove = makeElement("button", "", "×");
+        remove.type = "button";
+        remove.setAttribute("aria-label", `Remover ${name}`);
+        remove.addEventListener("click", () => {
+            selectedMaterials.delete(id);
+            renderMaterials();
+        });
+        chip.append(label, remove);
+        container.append(chip);
+    }
+}
+
+function addSelectedMaterial() {
+    const select = document.querySelector("#client-order-material-select");
+    const option = select.selectedOptions[0];
+    if (!option || !option.value) {
+        select.focus();
+        return;
+    }
+    selectedMaterials.set(Number(option.value), option.textContent);
+    select.value = "";
+    renderMaterials();
+}
+
+function buildClientOdontogram() {
+    const odontogram = document.querySelector("#client-order-odontogram");
+    const upper = [18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28];
+    const lower = [48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38];
+
+    for (const rowNumbers of [upper, lower]) {
+        const row = makeElement("div", "odontogram-row");
+        for (const number of rowNumbers) {
+            const button = makeElement("button", "tooth");
+            button.type = "button";
+            button.dataset.tooth = String(number);
+            button.setAttribute("aria-label", `Dente ${number}`);
+            button.setAttribute("aria-pressed", "false");
+            button.title = `Dente ${number}`;
+            button.innerHTML = `<span class="tooth-number">${number}</span><span class="tooth-shape" aria-hidden="true"></span>`;
+            button.addEventListener("click", () => {
+                if (selectedTeeth.has(number)) {
+                    selectedTeeth.delete(number);
+                    button.classList.remove("selected");
+                    button.setAttribute("aria-pressed", "false");
+                } else {
+                    selectedTeeth.add(number);
+                    button.classList.add("selected");
+                    button.setAttribute("aria-pressed", "true");
+                }
+            });
+            row.append(button);
+        }
+        odontogram.append(row);
+    }
+
+    document.querySelector("#client-order-clear-teeth").addEventListener("click", () => {
+        selectedTeeth.clear();
+        odontogram.querySelectorAll(".tooth.selected").forEach((button) => {
+            button.classList.remove("selected");
+            button.setAttribute("aria-pressed", "false");
+        });
+    });
+}
+
+buildClientOdontogram();
+
+function renderCatalog(catalog) {
+    const typeTabs = document.querySelector("#client-order-type-tabs");
+    typeTabs.replaceChildren();
+    (catalog.tipos_trabalho || []).forEach((item) => {
+        const button = makeElement("button", "", item.nome);
+        button.type = "button";
+        button.dataset.typeId = String(item.id);
+        button.setAttribute("aria-pressed", "false");
+        typeTabs.append(button);
+    });
+    const materialSelect = document.querySelector("#client-order-material-select");
     materialSelect.replaceChildren();
+    materialSelect.append(new Option("Selecionar material", ""));
     (catalog.materiais || []).forEach((item) => {
-        const option = makeElement("option", "", item.nome);
-        option.value = String(item.id);
-        materialSelect.append(option);
+        materialSelect.append(new Option(item.nome, String(item.id)));
     });
 }
 
@@ -345,30 +455,49 @@ async function submitOrder(event) {
     const form = event.currentTarget;
     const submit = document.querySelector("#client-order-submit");
     const formData = new FormData(form);
+    const typeId = document.querySelector("#client-order-type-id").value;
+    if (!typeId) {
+        setNotice("Seleciona o tipo de trabalho.", true);
+        document.querySelector("#client-order-type-tabs [data-type-id]")?.focus();
+        return;
+    }
     const age = formData.get("paciente_idade");
-    const teethValue = String(formData.get("dentes") || "").trim();
-    const teeth = teethValue
-        ? teethValue.split(",").map((value) => Number(value.trim()))
-        : [];
-    const materials = [...document.querySelector("#client-order-materials").selectedOptions]
-        .map((option) => Number(option.value));
     const body = {
         paciente_nome: formData.get("paciente_nome"),
         paciente_idade: age ? Number(age) : null,
         paciente_sexo: formData.get("paciente_sexo"),
-        tipo_trabalho_id: Number(formData.get("tipo_trabalho_id")),
-        natureza: formData.get("natureza"),
-        material_ids: materials,
-        dentes: teeth,
+        tipo_trabalho_id: Number(typeId),
+        natureza: document.querySelector("#client-order-nature").value,
+        material_ids: [...selectedMaterials.keys()],
+        dentes: [...selectedTeeth].sort((a, b) => a - b),
         cor: formData.get("cor"),
         observacoes: formData.get("observacoes"),
         data_proxima_consulta: formData.get("data_proxima_consulta") || null,
+        data_limite: formData.get("data_limite") || null,
+        prioridade: formData.get("prioridade"),
     };
     submit.disabled = true;
     setNotice("A enviar o pedido…");
     try {
         await apiRequest("/api/v1/cliente/pedidos/", { method: "POST", body });
         form.reset();
+        selectedMaterials.clear();
+        renderMaterials();
+        selectedTeeth.clear();
+        document.querySelectorAll("#client-order-odontogram .tooth.selected").forEach((button) => {
+            button.classList.remove("selected");
+            button.setAttribute("aria-pressed", "false");
+        });
+        document.querySelector("#client-order-type-id").value = "";
+        document.querySelectorAll("#client-order-type-tabs [data-type-id]").forEach((button) => {
+            button.classList.remove("selected");
+            button.setAttribute("aria-pressed", "false");
+        });
+        document.querySelectorAll("#client-order-nature-toggle [data-nature]").forEach((button) => {
+            const selected = button.dataset.nature === "Digital";
+            button.classList.toggle("selected", selected);
+            button.setAttribute("aria-pressed", String(selected));
+        });
         await loadPortalData();
         showView("orders");
         setNotice("Pedido enviado e registado como “Em Avaliação”.");

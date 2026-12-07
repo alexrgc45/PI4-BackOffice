@@ -84,6 +84,10 @@ export async function apiRequest(path, options = {}) {
         throw new Error("A sessão terminou. Inicie sessão novamente.");
     }
     if (!response.ok) {
+        const contentType = response.headers.get("Content-Type") || "";
+        if (!contentType.toLowerCase().includes("json")) {
+            throw new Error(`O servidor respondeu com um erro (HTTP ${response.status}).`);
+        }
         const payload = await response.json();
         const detail = payload.detail || Object.entries(payload)
             .map(([field, messages]) => {

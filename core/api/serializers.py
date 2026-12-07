@@ -633,6 +633,11 @@ class TrabalhoSerializer(TrabalhoDentesSerializerMixin, serializers.ModelSeriali
         ]
 
     def get_estado(self, trabalho):
+        if (
+            trabalho.encomenda.estado in ("pendente", "Em Avaliação")
+            and trabalho.encomenda.data_aceitacao is None
+        ):
+            return "Em Avaliação"
         return {
             "pendente": "Por Iniciar",
             "em_progresso": "Em Processamento",
@@ -840,6 +845,12 @@ class ClientePedidoCreateSerializer(serializers.Serializer):
         trim_whitespace=True,
     )
     data_proxima_consulta = serializers.DateField(required=False, allow_null=True)
+    data_limite = serializers.DateField(required=False, allow_null=True)
+    prioridade = serializers.ChoiceField(
+        choices=("Normal", "Urgente"),
+        required=False,
+        default="Normal",
+    )
 
     def validate_paciente_nome(self, value):
         if not value:
@@ -992,14 +1003,14 @@ class AdminWorkCreateSerializer(serializers.Serializer):
             cliente=client,
             criada_por=created_by,
             paciente_nome=patient_name,
-            estado="Aceite",
+            estado="aceite",
             data_criacao=now,
         )
         work = Trabalho.objects.create(
             encomenda=order,
             tipo_trabalho=work_type,
             natureza="Prótese dentária",
-            estado="Por Iniciar",
+            estado="pendente",
             data_limite=due_date,
             observacoes=notes,
             criado_em=now,
@@ -1063,6 +1074,7 @@ class PermissaoColaboradorSerializer(serializers.ModelSerializer):
 
 class EncomendaRececaoSerializer(serializers.ModelSerializer):
     cliente_nome = serializers.CharField(source="cliente.nome", read_only=True)
+    estado = serializers.SerializerMethodField()
     trabalho_id = serializers.SerializerMethodField()
     tipo_trabalho = serializers.SerializerMethodField()
     natureza = serializers.SerializerMethodField()
@@ -1070,6 +1082,7 @@ class EncomendaRececaoSerializer(serializers.ModelSerializer):
     dentes = serializers.SerializerMethodField()
     cor = serializers.SerializerMethodField()
     data_proxima_consulta = serializers.SerializerMethodField()
+    data_limite = serializers.SerializerMethodField()
     observacoes = serializers.SerializerMethodField()
 
     class Meta:
@@ -1090,12 +1103,19 @@ class EncomendaRececaoSerializer(serializers.ModelSerializer):
             "dentes",
             "cor",
             "data_proxima_consulta",
+            "data_limite",
             "observacoes",
         )
         read_only_fields = fields
 
     def get_trabalho(self, order):
         return next(iter(order.trabalho_set.all()), None)
+
+    def get_estado(self, order):
+        return {
+            "pendente": "Em Avaliação",
+            "aceite": "Aceite",
+        }.get(order.estado, order.estado)
 
     def get_trabalho_id(self, order):
         work = self.get_trabalho(order)
@@ -1138,3 +1158,7 @@ class EncomendaRececaoSerializer(serializers.ModelSerializer):
     def get_observacoes(self, order):
         work = self.get_trabalho(order)
         return work.observacoes if work else None
+
+    def get_data_limite(self, order):
+        work = self.get_trabalho(order)
+        return work.data_limite if work else None

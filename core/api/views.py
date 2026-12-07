@@ -86,6 +86,7 @@ from .serializers import (
 
 COLLABORATOR_HIDDEN_WORK_STATES = (
     "Em Avaliação",
+    "pendente",
     "Concluído",
     "Entregue",
     "concluido",
@@ -196,18 +197,22 @@ class ClientePedidoCreateView(APIView):
                 paciente_nome=data["paciente_nome"],
                 paciente_idade=data.get("paciente_idade"),
                 paciente_sexo=data.get("paciente_sexo", "outro"),
-                estado="Em Avaliação",
+                estado="pendente",
                 data_criacao=now,
                 data_aceitacao=None,
             )
+            observations = data.get("observacoes") or ""
+            if data.get("prioridade") == "Urgente":
+                observations = f"[Urgente] {observations}".strip()
             work = Trabalho.objects.create(
                 encomenda=order,
                 tipo_trabalho=data["tipo_trabalho"],
                 natureza=data["natureza"],
-                estado="Em Avaliação",
+                estado="pendente",
                 cor=data.get("cor") or None,
+                data_limite=data.get("data_limite"),
                 data_proxima_consulta=data.get("data_proxima_consulta"),
-                observacoes=data.get("observacoes") or None,
+                observacoes=observations or None,
                 criado_em=now,
                 atualizado_em=now,
             )
@@ -1976,7 +1981,7 @@ class TrabalhoCreateView(generics.CreateAPIView):
                 paciente_nome=data.get("patient_name", "").strip() or "Paciente por identificar",
                 paciente_idade=data.get("patient_age"),
                 paciente_sexo=data.get("patient_sex", "outro"),
-                estado="pendente",
+                estado="aceite",
                 data_criacao=now,
                 data_aceitacao=now,
             )
@@ -2122,7 +2127,10 @@ class EncomendaRececaoListView(generics.ListAPIView):
 
     def get_queryset(self):
         return (
-            Encomenda.objects.filter(estado="Em Avaliação")
+            Encomenda.objects.filter(
+                Q(estado="pendente", data_aceitacao__isnull=True)
+                | Q(estado="Em Avaliação", data_aceitacao__isnull=True)
+            )
             .select_related("cliente")
             .prefetch_related(
                 "trabalho_set__tipo_trabalho",
@@ -2144,7 +2152,10 @@ class EncomendaRececaoAcceptView(APIView):
                 Encomenda.objects.select_for_update().select_related("cliente"),
                 pk=pk,
             )
-            if order.estado != "Em Avaliação":
+            if (
+                order.estado not in ("pendente", "Em Avaliação")
+                or order.data_aceitacao is not None
+            ):
                 raise ValidationError(
                     {"detail": "Este pedido já não está a aguardar análise."}
                 )
@@ -2159,7 +2170,7 @@ class EncomendaRececaoAcceptView(APIView):
                     {"detail": "O pedido não tem os dados de trabalho necessários."}
                 )
 
-            order.estado = "Aceite"
+            order.estado = "aceite"
             order.aceite_por = request.user
             order.data_aceitacao = now
             order.save(
@@ -2204,6 +2215,6 @@ class EncomendaRececaoAcceptView(APIView):
             {
                 "encomenda_id": order.pk,
                 "trabalho_id": work.pk,
-                "estado": order.estado,
+                "estado": "Aceite",
             }
         )

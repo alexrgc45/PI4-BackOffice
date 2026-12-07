@@ -73,6 +73,7 @@ function renderOrders() {
             `Cor: ${order.cor || "Não indicada"}`,
             `Dentes: ${(order.dentes || []).join(", ") || "Não indicados"}`,
             `Próxima consulta: ${formatDate(order.data_proxima_consulta, "Sem data")}`,
+            `Prazo de entrega: ${formatDate(order.data_limite, "Sem prazo")}`,
             `Observações: ${order.observacoes || "Sem observações"}`,
         ];
         detailsText.forEach((text) => {

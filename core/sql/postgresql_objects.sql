@@ -45,7 +45,10 @@ SELECT
     t.tipo_trabalho_id,
     tt.nome AS tipo_trabalho_nome,
     t.natureza,
-    t.estado,
+    CASE
+        WHEN e.estado = 'pendente' AND e.data_aceitacao IS NULL THEN 'Em Avaliação'
+        ELSE t.estado
+    END AS estado,
     t.justificacao_standby,
     t.cor,
     t.data_limite,
@@ -84,7 +87,8 @@ SELECT
     e.data_aceitacao
 FROM encomenda AS e
 JOIN cliente AS c ON c.id = e.cliente_id
-WHERE e.estado = 'Em Avaliação';
+WHERE e.estado = 'pendente'
+    AND e.data_aceitacao IS NULL;
 
 CREATE OR REPLACE VIEW core_vw_historico_etapas AS
 SELECT
@@ -167,7 +171,7 @@ BEGIN
         v_patient_name,
         p_paciente_idade,
         COALESCE(p_paciente_sexo, 'outro'),
-        'pendente',
+        'aceite',
         v_now,
         v_now
     )
