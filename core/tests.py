@@ -1,9 +1,11 @@
 from datetime import datetime, timedelta, timezone as datetime_timezone
+from io import StringIO
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
 from django.core.files.storage import default_storage
 from django.db import connection
 from django.test import TestCase, TransactionTestCase, override_settings
@@ -474,6 +476,36 @@ class WorkAccessApiTests(TransactionTestCase):
             criada_em=now,
             atualizada_em=now,
         )
+
+    def test_seed_default_stages_populates_only_unconfigured_types_idempotently(self):
+        configured_type = TipoTrabalho.objects.create(
+            nome="Prótese parcial",
+            ativo=True,
+        )
+        existing_stage = TemplateEtapa.objects.create(
+            tipo_trabalho=configured_type,
+            nome_etapa="Etapa personalizada",
+            ordem=1,
+            ativa=True,
+        )
+
+        call_command("seed_default_stages", stdout=StringIO())
+        first_seed_count = TemplateEtapa.objects.filter(
+            tipo_trabalho=self.work_type
+        ).count()
+        call_command("seed_default_stages", stdout=StringIO())
+
+        self.assertEqual(first_seed_count, 7)
+        self.assertEqual(
+            TemplateEtapa.objects.filter(tipo_trabalho=self.work_type).count(),
+            first_seed_count,
+        )
+        self.assertEqual(
+            TemplateEtapa.objects.filter(tipo_trabalho=configured_type).count(),
+            1,
+        )
+        existing_stage.refresh_from_db()
+        self.assertEqual(existing_stage.nome_etapa, "Etapa personalizada")
 
     def create_work(self, client, state):
         now = django_timezone.now()
@@ -984,6 +1016,39 @@ class WorkAccessApiTests(TransactionTestCase):
         self.assertEqual(
             RegistoEtapa.objects.get(etapa_trabalho=stage).colaborador_id,
             self.collaborator.pk,
+        )
+
+    def test_only_one_work_stage_can_be_active_at_a_time(self):
+        active_template = self.create_template_stage("Planeamento", 1)
+        next_template = self.create_template_stage("Acabamento", 2)
+        active_stage = self.create_work_stage(
+            self.client_work,
+            active_template,
+            "Planeamento",
+            1,
+            state="em_progresso",
+        )
+        self.api.force_authenticate(user=self.admin)
+
+        response = self.api.post(
+            f"/api/v1/trabalhos/{self.client_work.pk}/execucao/etapa/",
+            {
+                "acao": "atribuir",
+                "template_etapa_id": next_template.pk,
+                "colaborador_id": self.collaborator.pk,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(
+            EtapaTrabalho.objects.filter(pk=active_stage.pk).exists()
+        )
+        self.assertFalse(
+            EtapaTrabalho.objects.filter(
+                trabalho=self.client_work,
+                template_etapa=next_template,
+            ).exists()
         )
 
     def test_administrator_can_create_a_work_specific_stage_and_assign_it(self):
@@ -1721,6 +1786,71 @@ class WorkAccessApiTests(TransactionTestCase):
         response = self.api.post("/api/v1/trabalhos/", {}, format="json")
 
         self.assertEqual(response.status_code, 405)
+
+    def test_admin_history_lists_completed_works_from_database(self):
+        self.api.force_authenticate(user=self.admin)
+
+        response = self.api.get("/api/v1/trabalhos/realizados/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [item["id"] for item in response.data],
+            [self.completed_work.pk],
+        )
+
+    def test_admin_can_reopen_completed_work_for_repair(self):
+        template = self.create_template_stage("Acabamento", 1)
+        completed_stage = self.create_work_stage(
+            self.completed_work,
+            template,
+            "Acabamento",
+            1,
+            state="concluida",
+        )
+        self.completed_work.data_finalizacao = django_timezone.now()
+        self.completed_work.save(update_fields=("data_finalizacao",))
+        self.api.force_authenticate(user=self.admin)
+
+        response = self.api.post(
+            f"/api/v1/trabalhos/{self.completed_work.pk}/reabrir/"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.completed_work.refresh_from_db()
+        self.assertEqual(self.completed_work.estado, "em_progresso")
+        self.assertIsNone(self.completed_work.data_finalizacao)
+        completed_stage.refresh_from_db()
+        self.assertEqual(completed_stage.estado, "concluida")
+        repair_stage = EtapaTrabalho.objects.get(pk=response.data["etapa_id"])
+        self.assertEqual(repair_stage.nome, "Reparação / manutenção")
+        self.assertEqual(repair_stage.ordem, 2)
+        self.assertEqual(repair_stage.estado, "pendente")
+        self.assertTrue(
+            Auditoria.objects.filter(
+                trabalho=self.completed_work,
+                detalhes__acao="trabalho_reaberto_reparacao",
+            ).exists()
+        )
+        self.assertEqual(
+            self.api.post(
+                f"/api/v1/trabalhos/{self.completed_work.pk}/reabrir/"
+            ).status_code,
+            400,
+        )
+
+        self.api.force_authenticate(user=self.client_one.utilizador)
+        self.assertEqual(
+            self.api.post(
+                f"/api/v1/trabalhos/{self.completed_work.pk}/reabrir/"
+            ).status_code,
+            403,
+        )
+        self.api.force_authenticate(user=self.collaborator)
+        collaborator_works = self.api.get("/api/v1/trabalhos/")
+        self.assertIn(
+            self.completed_work.pk,
+            {item["id"] for item in collaborator_works.data},
+        )
 
     def test_collaborator_without_reception_permission_is_denied(self):
         self.api.force_authenticate(user=self.collaborator)

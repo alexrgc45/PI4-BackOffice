@@ -283,6 +283,16 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION core_touch_atualizada_em()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    NEW.atualizada_em := CURRENT_TIMESTAMP;
+    RETURN NEW;
+END;
+$$;
+
 DROP TRIGGER IF EXISTS core_touch_utilizador ON utilizador;
 CREATE TRIGGER core_touch_utilizador
 BEFORE UPDATE ON utilizador
@@ -299,13 +309,13 @@ DROP TRIGGER IF EXISTS core_touch_nota ON nota;
 CREATE TRIGGER core_touch_nota
 BEFORE UPDATE ON nota
 FOR EACH ROW
-EXECUTE FUNCTION core_touch_atualizado_em();
+EXECUTE FUNCTION core_touch_atualizada_em();
 
 DROP TRIGGER IF EXISTS core_touch_etapa_trabalho ON etapa_trabalho;
 CREATE TRIGGER core_touch_etapa_trabalho
 BEFORE UPDATE ON etapa_trabalho
 FOR EACH ROW
-EXECUTE FUNCTION core_touch_atualizado_em();
+EXECUTE FUNCTION core_touch_atualizada_em();
 
 CREATE OR REPLACE FUNCTION core_aprovar_utilizador_pendente(p_utilizador_id bigint)
 RETURNS boolean

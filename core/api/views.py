@@ -876,6 +876,76 @@ class TrabalhoRealizadosView(APIView):
         return Response(serializer.data)
 
 
+class TrabalhoReabrirView(APIView):
+    permission_classes = (IsAdministrator,)
+    completed_states = ("concluido", "Concluído", "Entregue")
+
+    def post(self, request, pk):
+        now = timezone.now()
+        with transaction.atomic():
+            work = get_object_or_404(
+                Trabalho.objects.select_for_update(),
+                pk=pk,
+            )
+            if work.estado not in self.completed_states:
+                raise ValidationError(
+                    {"detail": "Só é possível reabrir trabalhos concluídos ou entregues."}
+                )
+
+            next_order = (
+                EtapaTrabalho.objects.filter(trabalho=work).aggregate(
+                    highest_order=Max("ordem")
+                )["highest_order"]
+                or 0
+            ) + 1
+            stage = EtapaTrabalho.objects.create(
+                trabalho=work,
+                template_etapa=None,
+                nome="Reparação / manutenção",
+                ordem=next_order,
+                estado="pendente",
+                ativa=True,
+                criada_em=now,
+                atualizada_em=now,
+            )
+            previous_state = work.estado
+            work.estado = "em_progresso"
+            work.data_finalizacao = None
+            work.justificacao_standby = None
+            work.atualizado_em = now
+            work.save(
+                update_fields=(
+                    "estado",
+                    "data_finalizacao",
+                    "justificacao_standby",
+                    "atualizado_em",
+                )
+            )
+            Auditoria.objects.create(
+                utilizador=request.user,
+                trabalho=work,
+                origem="backoffice",
+                entidade="trabalho",
+                entidade_id=work.pk,
+                acao="atualizar",
+                detalhes={
+                    "acao": "trabalho_reaberto_reparacao",
+                    "estado_anterior": previous_state,
+                    "estado_novo": work.estado,
+                    "etapa": stage.nome,
+                },
+                data_hora=now,
+            )
+
+        return Response(
+            {
+                "trabalho_id": work.pk,
+                "etapa_id": stage.pk,
+                "estado": "Em Processamento",
+            }
+        )
+
+
 class TrabalhoExecucaoView(APIView):
     permission_classes = (IsLaboratoryStaff,)
     activity_states = {
@@ -978,6 +1048,7 @@ class TrabalhoExecucaoView(APIView):
                 "retomar": "Etapa retomada",
                 "standby": "Etapa em standby",
                 "cancelar": "Etapa reaberta",
+                "trabalho_reaberto_reparacao": "Trabalho reaberto para reparação/manutenção",
                 "concluir": (
                     "Etapa concluída · próxima etapa indicada"
                     if details.get("etapa_seguinte_id")
@@ -988,6 +1059,9 @@ class TrabalhoExecucaoView(APIView):
 
             if action == "pedido_cliente_criado":
                 detail_parts.append("Estado: Em Avaliação")
+            elif action == "trabalho_reaberto_reparacao":
+                if details.get("etapa"):
+                    detail_parts.append(f"Etapa criada: {details['etapa']}")
             elif audit.entidade == "etapa_trabalho":
                 previous_state = details.get("estado_anterior")
                 new_state = details.get("estado_novo")
@@ -1394,7 +1468,6 @@ class TrabalhoExecucaoEtapaView(APIView):
         return (
             RegistoEtapa.objects.select_for_update()
             .filter(etapa_trabalho=stage, data_fim__isnull=True)
-            .select_related("colaborador", "encaminhado_para")
             .order_by("-data_inicio", "-pk")
             .first()
         )
@@ -1403,7 +1476,6 @@ class TrabalhoExecucaoEtapaView(APIView):
         return (
             RegistoEtapa.objects.select_for_update()
             .filter(etapa_trabalho=stage)
-            .select_related("colaborador", "encaminhado_para")
             .order_by("-data_inicio", "-pk")
             .first()
         )
@@ -1591,6 +1663,16 @@ class TrabalhoExecucaoEtapaView(APIView):
                 )
             if stage is None or not stage.ativa:
                 raise ValidationError({"etapa_id": "A etapa não está disponível."})
+
+            if action in ("atribuir", "assumir") and any(
+                item.pk != stage.pk
+                and item.ativa
+                and item.estado in ("em_progresso", "standby")
+                for item in stages
+            ):
+                raise ValidationError(
+                    {"etapa_id": "Conclui ou retoma a etapa ativa antes de iniciar outra."}
+                )
 
             active_record = self.get_active_record(stage)
             latest_record = self.get_latest_record(stage)

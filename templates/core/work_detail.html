@@ -346,11 +346,12 @@
         <dialog class="execution-action-dialog" id="execution-action-dialog"
                 aria-labelledby="execution-dialog-title">
             <form id="execution-action-form">
+                <p class="eyebrow" id="execution-dialog-eyebrow" hidden></p>
                 <h2 id="execution-dialog-title">Atualizar etapa</h2>
                 <p id="execution-dialog-description"></p>
                 <div class="execution-dialog-fields" id="execution-start-fields" hidden>
                     <label class="execution-dialog-field">
-                        <span>Etapa a iniciar</span>
+                        <span>Etapa a executar</span>
                         <select id="execution-start-stage">
                             <option value="">Seleciona uma etapa</option>
                         </select>
@@ -361,7 +362,7 @@
                                autocomplete="off" placeholder="Ex.: Acabamento personalizado">
                     </label>
                     <label class="execution-dialog-field" id="execution-start-collaborator-field">
-                        <span>Colaborador responsável</span>
+                        <span>Responsável pela etapa</span>
                         <select id="execution-start-collaborator">
                             <option value="">Seleciona um colaborador</option>
                         </select>
@@ -390,7 +391,7 @@
                    role="alert" hidden></p>
                 <div class="execution-dialog-actions">
                     <button class="button-secondary" id="execution-dialog-cancel"
-                            type="button">Voltar</button>
+                            type="button">Cancelar</button>
                     <button class="button-primary" id="execution-dialog-submit"
                             type="submit">Confirmar</button>
                 </div>
