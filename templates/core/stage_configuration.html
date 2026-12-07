@@ -6,15 +6,11 @@
 
 {% block admin_content %}
 <section aria-labelledby="page-title">
-    <div class="page-heading">
+    <div class="page-heading stage-page-heading">
         <div>
             <p class="eyebrow">FLUXO DE PRODUÇÃO</p>
-            <h1 id="page-title">Configuração de etapas</h1>
+            <h1 id="page-title">Configuração de Etapas</h1>
         </div>
-        <button class="btn btn-outline-gold stage-refresh-button" id="refresh-stages" type="button">
-            <span aria-hidden="true">↻</span>
-            Atualizar lista
-        </button>
     </div>
 
     <div class="stage-workspace-heading">
@@ -22,6 +18,12 @@
             <h2>Gestão de etapas</h2>
             <p>Personalize o fluxo de produção para cada tipo de trabalho.</p>
         </div>
+        <button class="btn btn-outline-gold stage-refresh-button" id="refresh-stages" type="button">
+            <svg class="stage-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4m-4 5a8 8 0 0 0 14.9 3M20 20v-4h-4"/>
+            </svg>
+            <span>Atualizar lista</span>
+        </button>
     </div>
 
     <div class="stage-workspace">
@@ -45,7 +47,9 @@
                     <span class="panel-count" id="stage-count">— etapas</span>
                     <button class="btn btn-gold" id="show-create-stage" type="button"
                             aria-controls="stage-create-form" aria-expanded="false" disabled>
-                        <span aria-hidden="true">+</span>
+                        <svg class="stage-icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M12 5v14m-7-7h14"/>
+                        </svg>
                         Adicionar etapa
                     </button>
                 </div>

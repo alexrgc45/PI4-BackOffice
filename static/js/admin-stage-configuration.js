@@ -13,6 +13,14 @@ const refreshButton = document.querySelector("#refresh-stages");
 const selectedTypeName = document.querySelector("#selected-type-name");
 const stageCount = document.querySelector("#stage-count");
 const requestTimeoutMs = 15000;
+const iconPaths = {
+    layers: "m12 3 9 4.5-9 4.5-9-4.5L12 3Zm-9 9 9 4.5 9-4.5m-18 4.5 9 4.5 9-4.5",
+    chevron: "m9 18 6-6-6-6",
+    up: "m18 15-6-6-6 6",
+    down: "m6 9 6 6 6-6",
+    check: "m5 12 4 4L19 6",
+    sun: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0-5v2m0 14v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M3 12h2m14 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42",
+};
 let workTypes = [];
 let stages = [];
 let selectedWorkTypeId = null;
@@ -26,6 +34,23 @@ document.querySelector("#logout-button").addEventListener("click", () => {
 function setStatus(message, isError = false) {
     statusMessage.textContent = message;
     statusMessage.classList.toggle("dashboard-status-error", isError);
+}
+
+function createIcon(name, className = "stage-icon") {
+    const icon = document.createElementNS(svgNamespace, "svg");
+    icon.setAttribute("class", className);
+    icon.setAttribute("viewBox", "0 0 24 24");
+    icon.setAttribute("aria-hidden", "true");
+    icon.setAttribute("fill", "none");
+    icon.setAttribute("stroke", "currentColor");
+    icon.setAttribute("stroke-width", "1.8");
+    icon.setAttribute("stroke-linecap", "round");
+    icon.setAttribute("stroke-linejoin", "round");
+
+    const path = document.createElementNS(svgNamespace, "path");
+    path.setAttribute("d", iconPaths[name]);
+    icon.append(path);
+    return icon;
 }
 
 async function requestWithTimeout(path, options = {}) {
@@ -67,19 +92,6 @@ function renderWorkTypes() {
             button.classList.add("is-selected");
         }
 
-        const icon = document.createElementNS(svgNamespace, "svg");
-        icon.setAttribute("class", "stage-type-icon");
-        icon.setAttribute("viewBox", "0 0 24 24");
-        icon.setAttribute("aria-hidden", "true");
-        icon.setAttribute("fill", "none");
-        icon.setAttribute("stroke", "currentColor");
-        icon.setAttribute("stroke-width", "1.6");
-        icon.setAttribute("stroke-linecap", "round");
-        icon.setAttribute("stroke-linejoin", "round");
-        const iconPath = document.createElementNS(svgNamespace, "path");
-        iconPath.setAttribute("d", "m12 3 9 4.5-9 4.5-9-4.5L12 3Zm-9 4.5v9l9 4.5m9-13.5v9l-9 4.5m0-9v9");
-        icon.append(iconPath);
-
         const details = document.createElement("span");
         details.className = "stage-type-details";
         const name = document.createElement("span");
@@ -95,8 +107,8 @@ function renderWorkTypes() {
         const arrow = document.createElement("span");
         arrow.className = "stage-type-arrow";
         arrow.setAttribute("aria-hidden", "true");
-        arrow.textContent = "›";
-        button.append(icon, details, arrow);
+        arrow.append(createIcon("chevron", "stage-icon"));
+        button.append(createIcon("layers", "stage-type-icon"), details, arrow);
         workTypeList.append(button);
     }
 
@@ -148,8 +160,9 @@ function renderStages() {
         main.append(nameInput, description);
 
         const state = document.createElement("span");
-        state.className = `status-pill ${stage.ativa ? "status-active" : "status-inactive"}`;
+        state.className = `stage-state ${stage.ativa ? "is-active" : "is-inactive"}`;
         state.textContent = stage.ativa ? "Ativa" : "Inativa";
+        state.setAttribute("aria-label", `Estado da etapa: ${state.textContent.toLowerCase()}`);
 
         const actions = document.createElement("div");
         actions.className = "stage-action-group";
@@ -160,9 +173,10 @@ function renderStages() {
         moveUpButton.dataset.stageId = String(stage.id);
         moveUpButton.dataset.action = "move-up";
         moveUpButton.dataset.boundary = String(index === 0);
-        moveUpButton.textContent = "↑";
         moveUpButton.disabled = index === 0;
         moveUpButton.setAttribute("aria-label", `Mover ${stage.nome_etapa} para cima`);
+        moveUpButton.title = `Mover ${stage.nome_etapa} para cima`;
+        moveUpButton.append(createIcon("up"));
 
         const moveDownButton = document.createElement("button");
         moveDownButton.type = "button";
@@ -170,24 +184,33 @@ function renderStages() {
         moveDownButton.dataset.stageId = String(stage.id);
         moveDownButton.dataset.action = "move-down";
         moveDownButton.dataset.boundary = String(index === orderedStages.length - 1);
-        moveDownButton.textContent = "↓";
         moveDownButton.disabled = index === orderedStages.length - 1;
         moveDownButton.setAttribute("aria-label", `Mover ${stage.nome_etapa} para baixo`);
+        moveDownButton.title = `Mover ${stage.nome_etapa} para baixo`;
+        moveDownButton.append(createIcon("down"));
 
         const saveButton = document.createElement("button");
         saveButton.type = "button";
         saveButton.className = "permission-action stage-save-button";
         saveButton.dataset.stageId = String(stage.id);
         saveButton.dataset.action = "save";
-        saveButton.textContent = "Guardar";
+        saveButton.setAttribute("aria-label", `Guardar nome da etapa ${stage.nome_etapa}`);
+        saveButton.title = "Guardar nome";
         saveButton.disabled = true;
+        saveButton.append(createIcon("check"));
 
         const toggleButton = document.createElement("button");
         toggleButton.type = "button";
         toggleButton.className = `permission-action stage-toggle-button${stage.ativa ? " granted" : ""}`;
         toggleButton.dataset.stageId = String(stage.id);
         toggleButton.dataset.action = "toggle";
-        toggleButton.textContent = stage.ativa ? "Desativar" : "Ativar";
+        toggleButton.setAttribute(
+            "aria-label",
+            `${stage.ativa ? "Desativar" : "Ativar"} etapa ${stage.nome_etapa}`,
+        );
+        toggleButton.title = stage.ativa ? "Desativar etapa" : "Ativar etapa";
+        toggleButton.setAttribute("aria-pressed", String(stage.ativa));
+        toggleButton.append(createIcon("sun"));
 
         actions.append(moveUpButton, moveDownButton, saveButton, toggleButton);
         row.append(number, main, state, actions);
