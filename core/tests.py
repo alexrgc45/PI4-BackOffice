@@ -184,6 +184,9 @@ class DashboardTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Configuração de etapas")
+        self.assertContains(response, 'class="stage-workspace-heading"')
+        self.assertContains(response, "stage-refresh-button")
+        self.assertContains(response, 'aria-controls="stage-create-form"')
         self.assertContains(response, "/static/js/admin-stage-configuration.js")
 
     def test_admin_profile_page_loads(self):
