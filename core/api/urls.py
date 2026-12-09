@@ -6,6 +6,8 @@ from .views import (
     AdminPasswordChangeView,
     AdminProfileView,
     ClienteListView,
+    ColaboradorDetailView,
+    CollaboratorInvitationView,
     ColaboradorListView,
     CurrentUserView,
     EncomendaRececaoListView,
@@ -114,7 +116,17 @@ urlpatterns = [
         name="admin-password-change",
     ),
     path("clientes/", ClienteListView.as_view(), name="cliente-list"),
+    path(
+        "colaboradores/<int:pk>/",
+        ColaboradorDetailView.as_view(),
+        name="colaborador-detail",
+    ),
     path("colaboradores/", ColaboradorListView.as_view(), name="colaborador-list"),
+    path(
+        "convites/colaborador/",
+        CollaboratorInvitationView.as_view(),
+        name="convite-colaborador",
+    ),
     path(
         "utilizadores/pendentes/",
         UtilizadorPendenteListView.as_view(),

@@ -1,7 +1,9 @@
+import hashlib
 from datetime import datetime, timedelta, timezone as datetime_timezone
 from io import StringIO
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlparse
 
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -156,7 +158,19 @@ class DashboardTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Colaboradores")
         self.assertContains(response, "/static/js/admin-collaborator-list.js")
+        self.assertContains(response, 'id="new-collaborator-button"')
+        self.assertContains(response, 'id="collaborator-edit-modal"')
+        self.assertContains(response, 'id="collaborator-create-modal"')
+        self.assertContains(response, "Telemóvel *")
+        self.assertContains(response, "Guardar colaborador")
         self.assertContains(response, 'href="/permissoes/"')
+
+    def test_collaborator_invitation_page_loads(self):
+        response = self.client.get("/convite/colaborador/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Definir palavra-passe")
+        self.assertContains(response, "/static/js/collaborator-invitation.js")
 
     def test_admin_pending_user_page_loads(self):
         response = self.client.get("/aceitar-utilizadores/")
@@ -772,7 +786,7 @@ class WorkAccessApiTests(TransactionTestCase):
         )
         self.assertEqual(
             self.api.post("/api/v1/colaboradores/", {}, format="json").status_code,
-            405,
+            400,
         )
 
         self.api.force_authenticate(user=self.collaborator)
@@ -780,6 +794,197 @@ class WorkAccessApiTests(TransactionTestCase):
 
         self.api.force_authenticate(user=self.client_one.utilizador)
         self.assertEqual(self.api.get("/api/v1/colaboradores/").status_code, 403)
+        self.assertEqual(
+            self.api.post("/api/v1/colaboradores/", {}, format="json").status_code,
+            403,
+        )
+
+    def test_administrator_can_create_collaborator_and_accept_single_use_invitation(self):
+        self.api.force_authenticate(user=self.admin)
+
+        response = self.api.post(
+            "/api/v1/colaboradores/",
+            {
+                "nome": "Joana Silva",
+                "email": "JOANA@example.com",
+                "telefone": "+351 912 345 678",
+                "funcao_especialidade": "Técnica de prótese",
+                "ativo": True,
+                "permissoes": ["rececao_trabalhos"],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["nome"], "Joana Silva")
+        self.assertEqual(response.data["email"], "joana@example.com")
+        self.assertEqual(response.data["permissoes"], ["rececao_trabalhos"])
+        self.assertEqual(response["Cache-Control"], "no-store")
+        collaborator = Colaborador.objects.get(utilizador__email="joana@example.com")
+        self.assertEqual(collaborator.telefone, "+351 912 345 678")
+        self.assertEqual(collaborator.funcao_especialidade, "Técnica de prótese")
+        self.assertTrue(collaborator.ativo)
+        self.assertTrue(
+            PermissaoColaborador.objects.filter(
+                colaborador=collaborator,
+                codigo="rececao_trabalhos",
+                concedida_por=self.admin,
+            ).exists()
+        )
+        self.assertTrue(collaborator.utilizador.password_hash.startswith("!"))
+
+        invitation_url = urlparse(response.data["link_convite"])
+        token = parse_qs(invitation_url.query)["token"][0]
+        invitation = Convite.objects.get(utilizador_criado=collaborator.utilizador)
+        self.assertEqual(
+            invitation.token_hash,
+            hashlib.sha256(token.encode("utf-8")).hexdigest(),
+        )
+        self.assertEqual(invitation.perfil, "colaborador")
+        self.assertGreater(invitation.expira_em, django_timezone.now())
+
+        public_api = APIClient()
+        invitation.expira_em = django_timezone.now() - timedelta(seconds=1)
+        invitation.save(update_fields=("expira_em",))
+        expired_response = public_api.get(
+            "/api/v1/convites/colaborador/",
+            {"token": token},
+        )
+        self.assertEqual(expired_response.status_code, 400)
+        invitation.expira_em = django_timezone.now() + timedelta(days=1)
+        invitation.save(update_fields=("expira_em",))
+
+        invitation_response = public_api.get(
+            "/api/v1/convites/colaborador/",
+            {"token": token},
+        )
+        self.assertEqual(invitation_response.status_code, 200)
+        self.assertEqual(invitation_response.data["email"], "joana@example.com")
+        self.assertEqual(invitation_response.data["nome"], "Joana Silva")
+
+        password_data = {
+            "token": token,
+            "password": "secure-password-123",
+            "confirm_password": "secure-password-123",
+        }
+        mismatch_response = public_api.post(
+            "/api/v1/convites/colaborador/",
+            {**password_data, "confirm_password": "different-password"},
+            format="json",
+        )
+        self.assertEqual(mismatch_response.status_code, 400)
+        self.assertIsNone(invitation.usado_em)
+
+        accept_response = public_api.post(
+            "/api/v1/convites/colaborador/",
+            password_data,
+            format="json",
+        )
+        self.assertEqual(accept_response.status_code, 200)
+        collaborator.utilizador.refresh_from_db()
+        invitation.refresh_from_db()
+        self.assertTrue(
+            check_password(
+                "secure-password-123",
+                collaborator.utilizador.password_hash,
+            )
+        )
+        self.assertIsNotNone(invitation.usado_em)
+        replay_response = public_api.post(
+            "/api/v1/convites/colaborador/",
+            password_data,
+            format="json",
+        )
+        self.assertEqual(replay_response.status_code, 400)
+
+    def test_collaborator_creation_rejects_duplicate_email_and_invalid_invite(self):
+        self.api.force_authenticate(user=self.admin)
+        response = self.api.post(
+            "/api/v1/colaboradores/",
+            {
+                "nome": "Duplicado",
+                "email": "TECNICO@example.com",
+                "telefone": "912345678",
+                "funcao_especialidade": "Técnico",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            Colaborador.objects.filter(utilizador__email__iexact="tecnico@example.com").count(),
+            1,
+        )
+
+        public_api = APIClient()
+        invalid_invitation = public_api.get(
+            "/api/v1/convites/colaborador/",
+            {"token": "invalid-token"},
+        )
+        self.assertEqual(invalid_invitation.status_code, 400)
+
+    def test_administrator_can_update_collaborator_details_and_permissions(self):
+        self.api.force_authenticate(user=self.admin)
+
+        response = self.api.patch(
+            f"/api/v1/colaboradores/{self.collaborator.pk}/",
+            {
+                "nome": "Filipe Martins",
+                "email": "filipe.martins@example.com",
+                "telefone": "+351 912 440 218",
+                "funcao_especialidade": "Técnico CAD/CAM",
+                "ativo": False,
+                "permissoes": ["rececao_trabalhos"],
+                "password": "new-password-123",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        collaborator_profile = Colaborador.objects.get(pk=self.collaborator.pk)
+        collaborator_profile.refresh_from_db()
+        self.collaborator.refresh_from_db()
+        self.assertEqual(collaborator_profile.nome, "Filipe Martins")
+        self.assertEqual(collaborator_profile.telefone, "+351 912 440 218")
+        self.assertEqual(
+            collaborator_profile.funcao_especialidade,
+            "Técnico CAD/CAM",
+        )
+        self.assertFalse(collaborator_profile.ativo)
+        self.assertEqual(self.collaborator.email, "filipe.martins@example.com")
+        self.assertFalse(self.collaborator.ativo)
+        self.assertTrue(
+            check_password("new-password-123", self.collaborator.password_hash)
+        )
+        self.assertEqual(response.data["id"], collaborator_profile.pk)
+        self.assertEqual(response.data["permissoes"], ["rececao_trabalhos"])
+
+        revoke_response = self.api.patch(
+            f"/api/v1/colaboradores/{self.collaborator.pk}/",
+            {"ativo": True, "permissoes": []},
+            format="json",
+        )
+
+        self.assertEqual(revoke_response.status_code, 200)
+        collaborator_profile.refresh_from_db()
+        self.collaborator.refresh_from_db()
+        self.assertTrue(collaborator_profile.ativo)
+        self.assertTrue(self.collaborator.ativo)
+        self.assertFalse(
+            PermissaoColaborador.objects.filter(
+                colaborador=collaborator_profile,
+                codigo="rececao_trabalhos",
+            ).exists()
+        )
+
+    def test_only_administrators_can_read_or_update_a_collaborator(self):
+        self.api.force_authenticate(user=self.collaborator)
+
+        detail_url = f"/api/v1/colaboradores/{self.collaborator.pk}/"
+        self.assertEqual(self.api.get(detail_url).status_code, 403)
+        self.assertEqual(
+            self.api.patch(detail_url, {"nome": "Não autorizado"}).status_code,
+            403,
+        )
 
     def test_administrator_can_list_pending_clients_and_collaborators(self):
         client_user, _ = self.create_pending_client(

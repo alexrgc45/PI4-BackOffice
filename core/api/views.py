@@ -1,5 +1,9 @@
+import hashlib
 import os
+import secrets
 import uuid
+from datetime import timedelta
+from urllib.parse import urlencode
 
 from django.contrib.auth.hashers import make_password
 from django.core.files.storage import default_storage
@@ -7,6 +11,7 @@ from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.db.models import F, Max, Q
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
+from django.urls import reverse
 from django.utils import timezone
 from rest_framework import generics, viewsets
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
@@ -58,6 +63,9 @@ from .roles import (
 from .serializers import (
     AdminPasswordChangeSerializer,
     AdminProfileSerializer,
+    AdminColaboradorCreateSerializer,
+    AdminColaboradorUpdateSerializer,
+    CollaboratorInvitationAcceptSerializer,
     ClienteSerializer,
     ColaboradorSerializer,
     CurrentUserSerializer,
@@ -487,6 +495,119 @@ class ColaboradorListView(generics.ListAPIView):
         return Colaborador.objects.select_related("utilizador").prefetch_related(
             "permissoes"
         ).order_by("nome", "pk")
+
+    def post(self, request):
+        serializer = AdminColaboradorCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        now = timezone.now()
+        token = secrets.token_urlsafe(32)
+
+        with transaction.atomic():
+            user = Utilizador.objects.create(
+                email=data["email"],
+                password_hash=make_password(None),
+                ativo=data["ativo"],
+                criado_em=now,
+                atualizado_em=now,
+            )
+            collaborator = Colaborador.objects.create(
+                utilizador=user,
+                nome=data["nome"],
+                telefone=data["telefone"],
+                funcao_especialidade=data["funcao_especialidade"],
+                ativo=data["ativo"],
+            )
+            for code in data["permissoes"]:
+                PermissaoColaborador.objects.create(
+                    colaborador=collaborator,
+                    codigo=code,
+                    concedida_por=request.user,
+                )
+            Convite.objects.create(
+                email=user.email,
+                token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+                perfil=COLLABORATOR,
+                criado_por=request.user,
+                criado_em=now,
+                expira_em=now + timedelta(days=7),
+                utilizador_criado=user,
+            )
+
+        response_data = dict(ColaboradorSerializer(collaborator).data)
+        invite_path = reverse("core:collaborator_invitation")
+        response_data["link_convite"] = request.build_absolute_uri(
+            f"{invite_path}?{urlencode({'token': token})}"
+        )
+        response = Response(response_data, status=201)
+        response["Cache-Control"] = "no-store"
+        return response
+
+
+class ColaboradorDetailView(generics.RetrieveUpdateAPIView):
+    serializer_class = AdminColaboradorUpdateSerializer
+    permission_classes = (IsAdministrator,)
+    queryset = Colaborador.objects.select_related("utilizador").prefetch_related(
+        "permissoes"
+    )
+
+
+class CollaboratorInvitationView(APIView):
+    permission_classes = (AllowAny,)
+
+    def get_invitation(self, token, lock=False):
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        invitations = Convite.objects.select_related("utilizador_criado").filter(
+            token_hash=token_hash,
+            perfil=COLLABORATOR,
+            utilizador_criado__isnull=False,
+        )
+        if lock:
+            invitations = invitations.select_for_update()
+        invitation = invitations.first()
+
+        if (
+            invitation is None
+            or invitation.usado_em is not None
+            or invitation.expira_em <= timezone.now()
+            or not Colaborador.objects.filter(
+                utilizador_id=invitation.utilizador_criado_id
+            ).exists()
+        ):
+            raise ValidationError(
+                {"token": "O convite é inválido, expirou ou já foi utilizado."}
+            )
+        return invitation
+
+    def get(self, request):
+        token = request.query_params.get("token", "")
+        invitation = self.get_invitation(token)
+        response = Response(
+            {
+                "email": invitation.email,
+                "nome": invitation.utilizador_criado.colaborador.nome,
+            }
+        )
+        response["Cache-Control"] = "no-store"
+        return response
+
+    def post(self, request):
+        serializer = CollaboratorInvitationAcceptSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        with transaction.atomic():
+            invitation = self.get_invitation(data["token"], lock=True)
+            user = invitation.utilizador_criado
+            user.password_hash = make_password(data["password"])
+            user.atualizado_em = timezone.now()
+            user.save(update_fields=("password_hash", "atualizado_em"))
+            invitation.usado_em = timezone.now()
+            invitation.save(update_fields=("usado_em",))
+
+        return Response(
+            {"detail": "Password definida. Já pode iniciar sessão."}
+        )
 
 
 class UtilizadorPendenteListView(generics.ListAPIView):

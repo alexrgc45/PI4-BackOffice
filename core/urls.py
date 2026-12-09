@@ -21,6 +21,11 @@ urlpatterns = [
     path("clientes/", views.client_list, name="client_list"),
     path("colaboradores/", views.collaborator_list, name="collaborator_list"),
     path(
+        "convite/colaborador/",
+        views.collaborator_invitation,
+        name="collaborator_invitation",
+    ),
+    path(
         "colaboradores/<int:collaborator_id>/editar/",
         views.collaborator_edit,
         name="collaborator_edit",

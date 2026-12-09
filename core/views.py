@@ -109,6 +109,10 @@ def collaborator_list(request):
     )
 
 
+def collaborator_invitation(request):
+    return render(request, "core/collaborator_invitation.html")
+
+
 def collaborator_edit(request, collaborator_id):
     return render(
         request,

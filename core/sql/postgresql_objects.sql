@@ -533,6 +533,12 @@ BEGIN
 END;
 $$;
 
+ALTER TABLE colaborador
+    ADD COLUMN IF NOT EXISTS telefone varchar(50);
+
+ALTER TABLE colaborador
+    ADD COLUMN IF NOT EXISTS funcao_especialidade varchar(150);
+
 CREATE OR REPLACE FUNCTION core_conceder_permissao_colaborador(
     p_colaborador_id bigint,
     p_codigo text,
