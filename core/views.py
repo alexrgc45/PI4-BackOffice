@@ -17,14 +17,6 @@ def client_portal(request):
     return render(request, "core/client_portal.html")
 
 
-def admin_messages(request):
-    return render(
-        request,
-        "core/admin_messages.html",
-        {"active_page": "messages"},
-    )
-
-
 def dashboard(request):
     return render(
         request,

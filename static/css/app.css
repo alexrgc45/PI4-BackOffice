@@ -5709,8 +5709,7 @@ html[data-theme="light"] body.role-portal-page {
     gap: 0.8rem;
 }
 
-.portal-form label,
-.admin-message-compose label {
+.portal-form label {
     display: grid;
     min-width: 0;
     gap: 0.32rem;
@@ -5810,8 +5809,7 @@ html[data-theme="light"] .portal-input[type="date"] {
     overflow: hidden;
 }
 
-.client-message-thread,
-.admin-message-thread {
+.client-message-thread {
     display: flex;
     max-height: 32rem;
     min-height: 15rem;
@@ -5821,8 +5819,7 @@ html[data-theme="light"] .portal-input[type="date"] {
     padding: 0.8rem;
 }
 
-.client-message-bubble,
-.admin-message-bubble {
+.client-message-bubble {
     max-width: min(85%, 40rem);
     align-self: flex-start;
     padding: 0.6rem 0.7rem;
@@ -5831,24 +5828,20 @@ html[data-theme="light"] .portal-input[type="date"] {
     background: var(--portal-panel-raised);
 }
 
-.client-message-bubble.own,
-.admin-message-bubble.own {
+.client-message-bubble.own {
     align-self: flex-end;
     border-color: rgb(215 180 63 / 30%);
     border-radius: 0.45rem 0.45rem 0.1rem 0.45rem;
 }
 
 .client-message-meta,
-.client-message-work,
-.admin-message-meta,
-.admin-message-work-tag {
+.client-message-work {
     display: block;
     color: var(--portal-muted);
     font-size: 0.48rem;
 }
 
-.client-message-bubble p,
-.admin-message-bubble p {
+.client-message-bubble p {
     margin: 0.3rem 0;
     overflow-wrap: anywhere;
     color: var(--portal-text);
@@ -5862,106 +5855,6 @@ html[data-theme="light"] .portal-input[type="date"] {
 
 .billing-form {
     max-width: 54rem;
-}
-
-.admin-messages-page .page-heading {
-    margin-bottom: 1rem;
-}
-
-.admin-messages-layout {
-    display: grid;
-    grid-template-columns: minmax(14rem, 0.65fr) minmax(0, 1.35fr);
-    gap: 0.8rem;
-}
-
-.admin-message-inbox,
-.admin-message-conversation {
-    min-width: 0;
-    overflow: hidden;
-}
-
-.admin-message-threads {
-    display: grid;
-}
-
-.admin-message-thread-link {
-    display: grid;
-    position: relative;
-    gap: 0.25rem;
-    min-width: 0;
-    padding: 0.65rem 2rem 0.65rem 0.75rem;
-    border: 0;
-    border-bottom: 1px solid var(--line);
-    background: transparent;
-    color: var(--text);
-    cursor: pointer;
-    text-align: left;
-}
-
-.admin-message-thread-link:hover,
-.admin-message-thread-link.active {
-    background: rgb(211 177 91 / 8%);
-}
-
-.admin-message-thread-link strong,
-.admin-message-thread-link span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.admin-message-thread-link strong {
-    font-size: 0.78rem;
-}
-
-.admin-message-thread-link span {
-    color: var(--muted);
-    font-size: 0.68rem;
-}
-
-.admin-message-thread-link small {
-    color: var(--muted);
-    font-size: 0.6rem;
-}
-
-.admin-message-thread-link .portal-nav-count {
-    position: absolute;
-    top: 0.65rem;
-    right: 0.6rem;
-}
-
-.admin-message-conversation-heading {
-    min-height: 3.9rem;
-    padding: 0.8rem 0.9rem;
-    border-bottom: 1px solid var(--line);
-}
-
-.admin-message-conversation-heading h2 {
-    margin: 0;
-    color: var(--text);
-    font-size: 0.9rem;
-}
-
-.admin-message-conversation-heading p {
-    margin: 0.2rem 0 0;
-    color: var(--muted);
-    font-size: 0.65rem;
-}
-
-.admin-message-compose {
-    display: grid;
-    gap: 0.55rem;
-    padding: 0.8rem;
-    border-top: 1px solid var(--line);
-}
-
-.admin-message-compose .form-control,
-.admin-message-compose .form-select {
-    font-size: 0.78rem;
-}
-
-.admin-message-compose .btn {
-    justify-self: end;
 }
 
 .admin-work-table details summary {
@@ -6032,8 +5925,7 @@ html[data-theme="light"] .portal-input[type="date"] {
     }
 
     .staff-workspace,
-    .staff-notes-view,
-    .admin-messages-layout {
+    .staff-notes-view {
         grid-template-columns: 1fr;
     }
 

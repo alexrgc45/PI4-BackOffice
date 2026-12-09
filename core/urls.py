@@ -9,7 +9,6 @@ urlpatterns = [
     path("login/", views.login_page, name="login"),
     path("colaborador/", views.collaborator_portal, name="collaborator_portal"),
     path("cliente/", views.client_portal, name="client_portal"),
-    path("mensagens/", views.admin_messages, name="admin_messages"),
     path("dashboard/", views.dashboard, name="dashboard"),
     path("trabalhos/criar/", views.create_work, name="create_work"),
     path("trabalhos/<int:pk>/", views.work_detail, name="work_detail"),

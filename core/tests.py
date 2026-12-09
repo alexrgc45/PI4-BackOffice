@@ -74,9 +74,8 @@ class DashboardTests(TestCase):
         )
         self.assertContains(client_response, 'id="client-order-type-tabs"')
         self.assertContains(client_response, 'id="client-order-odontogram"')
-        self.assertEqual(messages_response.status_code, 200)
-        self.assertContains(messages_response, "Conversas")
-        self.assertContains(messages_response, "/static/js/admin-messages.js")
+        self.assertContains(client_response, "Mensagens")
+        self.assertEqual(messages_response.status_code, 404)
 
     def test_dashboard_loads(self):
         response = self.client.get("/dashboard/")
@@ -84,6 +83,8 @@ class DashboardTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Visão geral")
         self.assertContains(response, "/static/js/admin-dashboard.js")
+        self.assertContains(response, 'href="/notificacoes/"')
+        self.assertNotContains(response, 'href="/mensagens/"')
 
     def test_admin_work_list_loads(self):
         response = self.client.get("/trabalhos/")
