@@ -426,7 +426,7 @@ function renderExecutionStages(stages, collaborators, hasActiveStage) {
         const isOwner = currentUser.perfil === "colaborador"
             && String(stage.responsavel_id) === String(currentUser.id);
 
-        if (hasActiveStage && stage.ativa && stage.estado === "pendente") {
+        if (!hasActiveStage && stage.ativa && stage.estado === "pendente") {
             if (isAdmin) {
                 const select = document.createElement("select");
                 select.className = "execution-stage-assignee";
@@ -763,6 +763,7 @@ async function loadExecution() {
 
 function openExecutionDialog(action, stage) {
     const dialog = document.querySelector("#execution-action-dialog");
+    const eyebrow = document.querySelector("#execution-dialog-eyebrow");
     const title = document.querySelector("#execution-dialog-title");
     const description = document.querySelector("#execution-dialog-description");
     const justificationField = document.querySelector("#execution-justification-field");
@@ -785,13 +786,16 @@ function openExecutionDialog(action, stage) {
     justificationField.hidden = action !== "standby";
     nextFields.hidden = action !== "concluir";
     document.querySelector("#execution-justification").value = "";
+    eyebrow.hidden = action !== "iniciar";
 
     if (action === "iniciar") {
-        title.textContent = "Selecionar etapa";
-        description.textContent = currentUser.perfil === "administrador"
-            ? "Escolhe a etapa e o colaborador responsável."
-            : "Escolhe a etapa que vais executar.";
-        submit.textContent = "Iniciar etapa";
+        eyebrow.textContent = "NOVA ETAPA";
+        title.textContent = "Escolher etapa";
+        description.textContent =
+            "Não existe uma ordem obrigatória. Apenas uma etapa pode estar ativa.";
+        submit.textContent = currentUser.perfil === "administrador"
+            ? "Atribuir e iniciar"
+            : "Assumir e iniciar";
 
         startStage.replaceChildren();
         const placeholder = document.createElement("option");

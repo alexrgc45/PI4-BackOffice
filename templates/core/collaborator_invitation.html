@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Definir palavra-passe | Laboratório{% endblock %}
+{% block body_class %}login-page{% endblock %}
+
+{% block body %}
+<main class="login-layout">
+    <section class="login-brand" aria-label="Laboratório Catarina Domingos">
+        <a class="brand-lockup" href="/" aria-label="Laboratório Catarina Domingos">
+            <img class="brand-logo" src="{% static 'images/logo-protese-dentaria.png' %}" alt="">
+            <span class="brand-name">CATARINA<br>DOMINGOS</span>
+        </a>
+        <div class="brand-message">
+            <p class="eyebrow">GESTÃO DE LABORATÓRIO</p>
+            <h1>Precisão em cada detalhe.</h1>
+            <p>Uma visão clara do trabalho, da equipa e de cada prazo.</p>
+        </div>
+        <p class="brand-caption">BACKOFFICE · PRÓTESES DENTÁRIAS</p>
+    </section>
+
+    <section class="login-panel">
+        <div class="login-form-wrap">
+            <p class="eyebrow">CONVITE DE COLABORADOR</p>
+            <h2>Definir palavra-passe</h2>
+            <p class="login-intro" id="invitation-intro">
+                A verificar o convite…
+            </p>
+
+            <form id="invitation-form" class="login-form" hidden>
+                <div class="mb-3">
+                    <label class="form-label" for="invitation-password">Nova palavra-passe</label>
+                    <input class="form-control form-control-lg" id="invitation-password"
+                           name="password" type="password" minlength="8" maxlength="128"
+                           autocomplete="new-password" required>
+                </div>
+                <div class="mb-4">
+                    <label class="form-label" for="invitation-confirm-password">
+                        Confirmar palavra-passe
+                    </label>
+                    <input class="form-control form-control-lg"
+                           id="invitation-confirm-password" name="confirm_password"
+                           type="password" minlength="8" maxlength="128"
+                           autocomplete="new-password" required>
+                </div>
+                <p id="invitation-status" class="form-message" role="status" hidden></p>
+                <button id="invitation-submit" class="btn btn-gold btn-lg w-100"
+                        type="submit" disabled>Guardar palavra-passe</button>
+            </form>
+            <p id="invitation-error" class="form-message" role="alert" hidden></p>
+            <a id="invitation-login-link" class="btn btn-gold btn-lg w-100"
+               href="{% url 'core:login' %}" hidden>Ir para iniciar sessão</a>
+        </div>
+    </section>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="{% static 'js/collaborator-invitation.js' %}?v=1"></script>
+{% endblock %}

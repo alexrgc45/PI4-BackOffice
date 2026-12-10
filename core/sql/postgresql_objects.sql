@@ -45,7 +45,10 @@ SELECT
     t.tipo_trabalho_id,
     tt.nome AS tipo_trabalho_nome,
     t.natureza,
-    t.estado,
+    CASE
+        WHEN e.estado = 'pendente' AND e.data_aceitacao IS NULL THEN 'Em Avaliação'
+        ELSE t.estado
+    END AS estado,
     t.justificacao_standby,
     t.cor,
     t.data_limite,
@@ -84,7 +87,8 @@ SELECT
     e.data_aceitacao
 FROM encomenda AS e
 JOIN cliente AS c ON c.id = e.cliente_id
-WHERE e.estado = 'Em Avaliação';
+WHERE e.estado = 'pendente'
+    AND e.data_aceitacao IS NULL;
 
 CREATE OR REPLACE VIEW core_vw_historico_etapas AS
 SELECT
@@ -167,7 +171,7 @@ BEGIN
         v_patient_name,
         p_paciente_idade,
         COALESCE(p_paciente_sexo, 'outro'),
-        'pendente',
+        'aceite',
         v_now,
         v_now
     )
@@ -279,6 +283,16 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION core_touch_atualizada_em()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    NEW.atualizada_em := CURRENT_TIMESTAMP;
+    RETURN NEW;
+END;
+$$;
+
 DROP TRIGGER IF EXISTS core_touch_utilizador ON utilizador;
 CREATE TRIGGER core_touch_utilizador
 BEFORE UPDATE ON utilizador
@@ -295,13 +309,13 @@ DROP TRIGGER IF EXISTS core_touch_nota ON nota;
 CREATE TRIGGER core_touch_nota
 BEFORE UPDATE ON nota
 FOR EACH ROW
-EXECUTE FUNCTION core_touch_atualizado_em();
+EXECUTE FUNCTION core_touch_atualizada_em();
 
 DROP TRIGGER IF EXISTS core_touch_etapa_trabalho ON etapa_trabalho;
 CREATE TRIGGER core_touch_etapa_trabalho
 BEFORE UPDATE ON etapa_trabalho
 FOR EACH ROW
-EXECUTE FUNCTION core_touch_atualizado_em();
+EXECUTE FUNCTION core_touch_atualizada_em();
 
 CREATE OR REPLACE FUNCTION core_aprovar_utilizador_pendente(p_utilizador_id bigint)
 RETURNS boolean
@@ -518,6 +532,12 @@ BEGIN
     RETURN v_nota_id;
 END;
 $$;
+
+ALTER TABLE colaborador
+    ADD COLUMN IF NOT EXISTS telefone varchar(50);
+
+ALTER TABLE colaborador
+    ADD COLUMN IF NOT EXISTS funcao_especialidade varchar(150);
 
 CREATE OR REPLACE FUNCTION core_conceder_permissao_colaborador(
     p_colaborador_id bigint,

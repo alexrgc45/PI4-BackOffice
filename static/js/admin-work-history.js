@@ -63,7 +63,7 @@ function renderHistory() {
             ? "Ainda não existem trabalhos concluídos ou entregues."
             : "Nenhum trabalho corresponde aos filtros selecionados.";
         const cell = createCell(message, "table-placeholder");
-        cell.colSpan = 5;
+        cell.colSpan = 6;
         row.append(cell);
         historyRows.append(row);
         return;
@@ -86,7 +86,47 @@ function renderHistory() {
             stateCell,
             createCell(formatDate(work.data_finalizacao, "Sem registo")),
         );
+
+        const actionsCell = document.createElement("td");
+        const openLink = document.createElement("a");
+        openLink.className = "btn btn-outline-gold btn-sm";
+        openLink.href = `/trabalhos/${encodeURIComponent(work.id)}/`;
+        openLink.textContent = "Abrir trabalho";
+        actionsCell.append(openLink);
+
+        const reopenButton = document.createElement("button");
+        reopenButton.className = "btn btn-gold btn-sm";
+        reopenButton.type = "button";
+        reopenButton.textContent = "Reparação / manutenção";
+        reopenButton.addEventListener("click", () => reopenWork(work, reopenButton));
+        actionsCell.append(reopenButton);
+        row.append(actionsCell);
         historyRows.append(row);
+    }
+}
+
+async function reopenWork(work, button) {
+    const confirmed = window.confirm(
+        `Reabrir o trabalho #${work.id} para reparação/manutenção? Será criada uma etapa e o trabalho ficará disponível aos colaboradores.`,
+    );
+    if (!confirmed) {
+        return;
+    }
+
+    button.disabled = true;
+    statusMessage.classList.remove("dashboard-status-error");
+    statusMessage.textContent = `A reabrir o trabalho #${work.id}…`;
+    try {
+        await apiRequest(`/api/v1/trabalhos/${work.id}/reabrir/`, { method: "POST" });
+        const loaded = await loadHistory();
+        if (loaded) {
+            statusMessage.textContent =
+                `Trabalho #${work.id} reaberto para reparação/manutenção.`;
+        }
+    } catch (error) {
+        statusMessage.textContent = error.message || "Não foi possível reabrir o trabalho.";
+        statusMessage.classList.add("dashboard-status-error");
+        button.disabled = false;
     }
 }
 
@@ -98,7 +138,7 @@ async function loadHistory() {
     try {
         const [user, result] = await Promise.all([
             apiRequest("/api/v1/auth/me/"),
-            apiRequest("/api/v1/trabalhos/"),
+            apiRequest("/api/v1/trabalhos/realizados/"),
         ]);
         if (user.perfil !== "administrador") {
             clearSession();
@@ -110,10 +150,12 @@ async function loadHistory() {
         historyWorks = result.filter((work) => completedStates.has(work.estado));
         populateStateFilter();
         renderHistory();
+        return true;
     } catch (error) {
         statusMessage.textContent = error.message || "Não foi possível carregar o histórico.";
         statusMessage.classList.add("dashboard-status-error");
         historyRows.replaceChildren();
+        return false;
     } finally {
         refreshButton.disabled = false;
     }

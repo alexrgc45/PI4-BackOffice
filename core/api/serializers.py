@@ -1,5 +1,5 @@
 from django.contrib.auth.hashers import check_password, make_password
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import Max
 from django.utils import timezone
 from rest_framework import serializers
@@ -202,6 +202,7 @@ class AdminPasswordChangeSerializer(serializers.Serializer):
 
 
 class ClienteSerializer(serializers.ModelSerializer):
+    email_contacto = serializers.SerializerMethodField()
     medicos_responsaveis = serializers.SlugRelatedField(
         many=True,
         read_only=True,
@@ -222,20 +223,18 @@ class ClienteSerializer(serializers.ModelSerializer):
         )
         read_only_fields = fields
 
-
-class ClienteDetailSerializer(ClienteSerializer):
-    email_contacto = serializers.SerializerMethodField()
-
-    class Meta(ClienteSerializer.Meta):
-        fields = ClienteSerializer.Meta.fields + ("morada",)
-        read_only_fields = fields
-
     def get_email_contacto(self, client):
         if client.email_contacto:
             return client.email_contacto
         if client.utilizador_id:
             return client.utilizador.email
         return None
+
+
+class ClienteDetailSerializer(ClienteSerializer):
+    class Meta(ClienteSerializer.Meta):
+        fields = ClienteSerializer.Meta.fields + ("morada",)
+        read_only_fields = fields
 
 
 class ClientePortalProfileSerializer(serializers.ModelSerializer):
@@ -433,15 +432,59 @@ class ColaboradorSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Colaborador
-        fields = ("id", "nome", "email", "ativo", "permissoes")
+        fields = (
+            "id",
+            "nome",
+            "email",
+            "telefone",
+            "funcao_especialidade",
+            "ativo",
+            "permissoes",
+        )
         read_only_fields = fields
 
     def get_permissoes(self, collaborator):
         return [permission.codigo for permission in collaborator.permissoes.all()]
 
 
+class CollaboratorPermissionCodesField(serializers.ListField):
+    def __init__(self, **kwargs):
+        super().__init__(
+            child=serializers.ChoiceField(choices=PermissaoColaborador.Codigo.choices),
+            **kwargs,
+        )
+
+    def get_attribute(self, instance):
+        return [
+            permission.codigo
+            for permission in instance.permissoes.all()
+        ]
+
+
+class AdminColaboradorCreateSerializer(serializers.Serializer):
+    nome = serializers.CharField(max_length=255)
+    email = serializers.EmailField(max_length=255)
+    telefone = serializers.CharField(max_length=50)
+    funcao_especialidade = serializers.CharField(max_length=150)
+    ativo = serializers.BooleanField(default=True)
+    permissoes = CollaboratorPermissionCodesField(
+        required=False,
+        default=list,
+    )
+
+    def validate_email(self, value):
+        value = value.strip().lower()
+        if Utilizador.objects.filter(email__iexact=value).exists():
+            raise serializers.ValidationError(
+                "Este e-mail já está associado a outra conta."
+            )
+        return value
+
+
 class AdminColaboradorUpdateSerializer(serializers.ModelSerializer):
+    id = serializers.IntegerField(source="pk", read_only=True)
     email = serializers.EmailField(source="utilizador.email", max_length=255)
+    permissoes = CollaboratorPermissionCodesField(required=False)
     password = serializers.CharField(
         write_only=True,
         trim_whitespace=False,
@@ -453,7 +496,25 @@ class AdminColaboradorUpdateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Colaborador
-        fields = ("nome", "email", "password")
+        fields = (
+            "id",
+            "nome",
+            "email",
+            "telefone",
+            "funcao_especialidade",
+            "ativo",
+            "permissoes",
+            "password",
+        )
+        extra_kwargs = {
+            "telefone": {"required": False, "allow_blank": True, "allow_null": True},
+            "funcao_especialidade": {
+                "required": False,
+                "allow_blank": True,
+                "allow_null": True,
+            },
+            "ativo": {"required": False},
+        }
 
     def validate_email(self, value):
         value = value.strip().lower()
@@ -469,6 +530,7 @@ class AdminColaboradorUpdateSerializer(serializers.ModelSerializer):
     @transaction.atomic
     def update(self, instance, validated_data):
         user_data = validated_data.pop("utilizador", {})
+        permission_codes = validated_data.pop("permissoes", None)
         email = user_data.get("email")
         password = validated_data.pop("password", "")
         collaborator = super().update(instance, validated_data)
@@ -481,12 +543,79 @@ class AdminColaboradorUpdateSerializer(serializers.ModelSerializer):
         if password:
             user.password_hash = make_password(password)
             user_fields.append("password_hash")
+        if user.ativo != collaborator.ativo:
+            user.ativo = collaborator.ativo
+            user_fields.append("ativo")
         if user_fields:
             user.atualizado_em = timezone.now()
             user_fields.append("atualizado_em")
             user.save(update_fields=user_fields)
 
+        if permission_codes is not None:
+            self._sync_permissions(collaborator, permission_codes)
+            if hasattr(collaborator, "_prefetched_objects_cache"):
+                collaborator._prefetched_objects_cache.pop("permissoes", None)
+
         return collaborator
+
+    def _sync_permissions(self, collaborator, permission_codes):
+        current_codes = set(
+            collaborator.permissoes.values_list("codigo", flat=True)
+        )
+        requested_codes = set(permission_codes)
+        request = self.context.get("request")
+
+        for code in current_codes - requested_codes:
+            if connection.vendor == "postgresql":
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT core_revogar_permissao_colaborador(%s, %s)",
+                        [collaborator.pk, code],
+                    )
+                    revoked = cursor.fetchone()[0]
+                if not revoked:
+                    raise serializers.ValidationError(
+                        {"permissoes": "Não foi possível revogar a permissão."}
+                    )
+            else:
+                collaborator.permissoes.filter(codigo=code).delete()
+
+        for code in requested_codes - current_codes:
+            if connection.vendor == "postgresql":
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT core_conceder_permissao_colaborador(%s, %s, %s)",
+                        [collaborator.pk, code, request.user.pk],
+                    )
+                    cursor.fetchone()
+            else:
+                PermissaoColaborador.objects.create(
+                    colaborador=collaborator,
+                    codigo=code,
+                    concedida_por=request.user,
+                )
+
+
+class CollaboratorInvitationAcceptSerializer(serializers.Serializer):
+    token = serializers.CharField(max_length=128)
+    password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        min_length=8,
+        max_length=128,
+    )
+    confirm_password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        max_length=128,
+    )
+
+    def validate(self, attrs):
+        if attrs["password"] != attrs["confirm_password"]:
+            raise serializers.ValidationError(
+                {"confirm_password": "A confirmação da password não coincide."}
+            )
+        return attrs
 
 
 class UtilizadorPendenteSerializer(serializers.ModelSerializer):
@@ -587,6 +716,10 @@ class TrabalhoDentesSerializerMixin:
 
 class TrabalhoSerializer(TrabalhoDentesSerializerMixin, serializers.ModelSerializer):
     dentes = serializers.SerializerMethodField()
+    cliente_id = serializers.IntegerField(
+        source="encomenda.cliente_id",
+        read_only=True,
+    )
     paciente_nome = serializers.CharField(source="encomenda.paciente_nome", read_only=True)
     cliente_nome = serializers.CharField(source="encomenda.cliente.nome", read_only=True)
     paciente_idade = serializers.IntegerField(
@@ -608,6 +741,7 @@ class TrabalhoSerializer(TrabalhoDentesSerializerMixin, serializers.ModelSeriali
         fields = (
             "id",
             "encomenda",
+            "cliente_id",
             "cliente_nome",
             "paciente_nome",
             "paciente_idade",
@@ -633,6 +767,11 @@ class TrabalhoSerializer(TrabalhoDentesSerializerMixin, serializers.ModelSeriali
         ]
 
     def get_estado(self, trabalho):
+        if (
+            trabalho.encomenda.estado in ("pendente", "Em Avaliação")
+            and trabalho.encomenda.data_aceitacao is None
+        ):
+            return "Em Avaliação"
         return {
             "pendente": "Por Iniciar",
             "em_progresso": "Em Processamento",
@@ -655,6 +794,7 @@ class TrabalhoDetalheViewSerializer(
         fields = (
             "id",
             "encomenda",
+            "cliente_id",
             "cliente_nome",
             "paciente_nome",
             "paciente_idade",
@@ -840,6 +980,12 @@ class ClientePedidoCreateSerializer(serializers.Serializer):
         trim_whitespace=True,
     )
     data_proxima_consulta = serializers.DateField(required=False, allow_null=True)
+    data_limite = serializers.DateField(required=False, allow_null=True)
+    prioridade = serializers.ChoiceField(
+        choices=("Normal", "Urgente"),
+        required=False,
+        default="Normal",
+    )
 
     def validate_paciente_nome(self, value):
         if not value:
@@ -992,14 +1138,14 @@ class AdminWorkCreateSerializer(serializers.Serializer):
             cliente=client,
             criada_por=created_by,
             paciente_nome=patient_name,
-            estado="Aceite",
+            estado="aceite",
             data_criacao=now,
         )
         work = Trabalho.objects.create(
             encomenda=order,
             tipo_trabalho=work_type,
             natureza="Prótese dentária",
-            estado="Por Iniciar",
+            estado="pendente",
             data_limite=due_date,
             observacoes=notes,
             criado_em=now,
@@ -1063,6 +1209,7 @@ class PermissaoColaboradorSerializer(serializers.ModelSerializer):
 
 class EncomendaRececaoSerializer(serializers.ModelSerializer):
     cliente_nome = serializers.CharField(source="cliente.nome", read_only=True)
+    estado = serializers.SerializerMethodField()
     trabalho_id = serializers.SerializerMethodField()
     tipo_trabalho = serializers.SerializerMethodField()
     natureza = serializers.SerializerMethodField()
@@ -1070,6 +1217,7 @@ class EncomendaRececaoSerializer(serializers.ModelSerializer):
     dentes = serializers.SerializerMethodField()
     cor = serializers.SerializerMethodField()
     data_proxima_consulta = serializers.SerializerMethodField()
+    data_limite = serializers.SerializerMethodField()
     observacoes = serializers.SerializerMethodField()
 
     class Meta:
@@ -1090,12 +1238,19 @@ class EncomendaRececaoSerializer(serializers.ModelSerializer):
             "dentes",
             "cor",
             "data_proxima_consulta",
+            "data_limite",
             "observacoes",
         )
         read_only_fields = fields
 
     def get_trabalho(self, order):
         return next(iter(order.trabalho_set.all()), None)
+
+    def get_estado(self, order):
+        return {
+            "pendente": "Em Avaliação",
+            "aceite": "Aceite",
+        }.get(order.estado, order.estado)
 
     def get_trabalho_id(self, order):
         work = self.get_trabalho(order)
@@ -1138,3 +1293,7 @@ class EncomendaRececaoSerializer(serializers.ModelSerializer):
     def get_observacoes(self, order):
         work = self.get_trabalho(order)
         return work.observacoes if work else None
+
+    def get_data_limite(self, order):
+        work = self.get_trabalho(order)
+        return work.data_limite if work else None

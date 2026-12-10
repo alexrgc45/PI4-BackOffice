@@ -1,6 +1,7 @@
 {% extends "core/admin_base.html" %}
 {% load static %}
 
+{% block body_class %}admin-page clients-admin-page{% endblock %}
 {% block title %}Gestão de clientes | Laboratório{% endblock %}
 {% block breadcrumb_label %}Gestão de clientes{% endblock %}
 
@@ -19,7 +20,7 @@
 
     <div class="client-overview-heading">
         <h2>Clínicas, médicos e pacientes associados</h2>
-        <p>O cliente é a clínica, representada por um ou vários médicos; os pacientes existem apenas no contexto dos trabalhos enviados.</p>
+        <p>Consulte os dados da clínica, os médicos associados e os pacientes registados nos trabalhos enviados.</p>
     </div>
 
     <p class="dashboard-status client-page-status" id="client-list-status"
@@ -32,7 +33,7 @@
                     <h2 id="client-list-heading">Clientes registados</h2>
                     <span class="panel-count" id="client-count">A carregar…</span>
                 </div>
-                <button class="permission-action" id="refresh-clients" type="button">
+                <button class="client-refresh-button" id="refresh-clients" type="button">
                     Atualizar
                 </button>
             </div>
@@ -63,7 +64,7 @@
             <section class="panel client-doctors-panel" aria-labelledby="client-doctors-heading">
                 <div class="panel-heading client-panel-heading">
                     <div>
-                        <h2 id="client-doctors-heading">Médicos responsáveis pela clínica</h2>
+                        <h2 id="client-doctors-heading">Médicos dentistas da clínica</h2>
                         <span class="panel-count" id="client-doctors-count">— médicos</span>
                     </div>
                 </div>
@@ -72,11 +73,28 @@
                     <p class="client-empty-state">Selecione um cliente para ver os médicos associados.</p>
                 </div>
             </section>
+
+            <section class="panel client-patients-panel" aria-labelledby="client-patients-heading">
+                <div class="panel-heading client-panel-heading">
+                    <div>
+                        <h2 id="client-patients-heading">Pacientes associados aos trabalhos</h2>
+                        <span class="panel-count">Dados clínicos mínimos disponibilizados pela clínica</span>
+                    </div>
+                    <span class="client-count-badge" id="client-patients-count">— pacientes</span>
+                </div>
+                <div class="client-patients-layout">
+                    <ul class="client-patient-list" id="client-patient-rows"
+                        aria-label="Pacientes associados aos trabalhos"></ul>
+                    <div class="client-patient-detail" id="client-patient-detail" aria-live="polite">
+                        <p class="client-empty-state">Selecione um paciente para consultar os seus dados.</p>
+                    </div>
+                </div>
+            </section>
         </div>
     </div>
 </section>
 {% endblock %}
 
 {% block scripts %}
-<script type="module" src="{% static 'js/admin-client-list.js' %}?v=2"></script>
+<script type="module" src="{% static 'js/admin-client-list.js' %}?v=3"></script>
 {% endblock %}

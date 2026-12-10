@@ -12,7 +12,10 @@
             <h1 id="page-title">Colaboradores</h1>
             <p class="page-subtitle">Consulte a equipa e o estado das contas de colaborador.</p>
         </div>
-        <button class="btn btn-gold" id="refresh-collaborators" type="button">Atualizar lista</button>
+        <button class="btn btn-gold" id="new-collaborator-button" type="button"
+                data-bs-toggle="modal" data-bs-target="#collaborator-create-modal">
+            <span aria-hidden="true">+</span> Novo colaborador
+        </button>
     </div>
 
     <section class="panel work-list-panel" aria-labelledby="collaborator-list-heading">
@@ -64,8 +67,174 @@
         </div>
     </section>
 </section>
+
+<div class="modal fade collaborator-edit-modal" id="collaborator-edit-modal"
+     tabindex="-1" aria-labelledby="collaborator-edit-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <p class="eyebrow">EDITAR COLABORADOR</p>
+                    <h2 class="modal-title" id="collaborator-edit-title">Editar colaborador</h2>
+                </div>
+                <button class="btn-close btn-close-white" type="button"
+                        data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <form id="collaborator-edit-form">
+                <div class="modal-body">
+                    <div class="collaborator-edit-grid">
+                        <div class="work-filter-group">
+                            <label for="collaborator-edit-name">Nome completo *</label>
+                            <input class="form-control" id="collaborator-edit-name"
+                                   name="nome" type="text" maxlength="255"
+                                   autocomplete="name" required>
+                        </div>
+                        <div class="work-filter-group">
+                            <label for="collaborator-edit-email">E-mail profissional *</label>
+                            <input class="form-control" id="collaborator-edit-email"
+                                   name="email" type="email" maxlength="255"
+                                   autocomplete="email" required>
+                        </div>
+                        <div class="work-filter-group">
+                            <label for="collaborator-edit-phone">Telemóvel *</label>
+                            <input class="form-control" id="collaborator-edit-phone"
+                                   name="telefone" type="tel" maxlength="50"
+                                   autocomplete="tel" required>
+                        </div>
+                        <div class="work-filter-group">
+                            <label for="collaborator-edit-function">Função / especialidade *</label>
+                            <input class="form-control" id="collaborator-edit-function"
+                                   name="funcao_especialidade" type="text" maxlength="150"
+                                   required>
+                        </div>
+                        <div class="work-filter-group">
+                            <label for="collaborator-edit-active">Estado</label>
+                            <select class="form-select" id="collaborator-edit-active"
+                                    name="ativo">
+                                <option value="true">Ativo</option>
+                                <option value="false">Inativo</option>
+                            </select>
+                        </div>
+                        <label class="collaborator-permission-option"
+                               for="collaborator-edit-reception">
+                            <span>
+                                <strong>Permissão de rececionista</strong>
+                                <small>Pode aceitar trabalhos e definir prazos.</small>
+                            </span>
+                            <input class="form-check-input" id="collaborator-edit-reception"
+                                   name="rececao_trabalhos" type="checkbox">
+                        </label>
+                    </div>
+                    <p class="dashboard-status collaborator-edit-status" id="collaborator-edit-status"
+                       role="status" aria-live="polite" hidden></p>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-outline-secondary" type="button"
+                            data-bs-dismiss="modal">Cancelar</button>
+                    <button class="btn btn-gold" id="save-collaborator-button" type="submit">
+                        Guardar colaborador
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade collaborator-edit-modal" id="collaborator-create-modal"
+     tabindex="-1" aria-labelledby="collaborator-create-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <p class="eyebrow">NOVO COLABORADOR</p>
+                    <h2 class="modal-title" id="collaborator-create-title">Criar colaborador</h2>
+                </div>
+                <button class="btn-close btn-close-white" type="button"
+                        data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <form id="collaborator-create-form">
+                <div class="modal-body">
+                    <div class="collaborator-edit-grid" id="collaborator-create-fields">
+                        <div class="work-filter-group">
+                            <label for="collaborator-create-name">Nome completo *</label>
+                            <input class="form-control" id="collaborator-create-name"
+                                   name="nome" type="text" maxlength="255"
+                                   autocomplete="name" required>
+                        </div>
+                        <div class="work-filter-group">
+                            <label for="collaborator-create-email">E-mail profissional *</label>
+                            <input class="form-control" id="collaborator-create-email"
+                                   name="email" type="email" maxlength="255"
+                                   autocomplete="email" required>
+                        </div>
+                        <div class="work-filter-group">
+                            <label for="collaborator-create-phone">Telemóvel *</label>
+                            <input class="form-control" id="collaborator-create-phone"
+                                   name="telefone" type="tel" maxlength="50"
+                                   autocomplete="tel" placeholder="+351 000 000 000"
+                                   required>
+                        </div>
+                        <div class="work-filter-group">
+                            <label for="collaborator-create-function">Função / especialidade *</label>
+                            <input class="form-control" id="collaborator-create-function"
+                                   name="funcao_especialidade" type="text" maxlength="150"
+                                   required>
+                        </div>
+                        <div class="work-filter-group">
+                            <label for="collaborator-create-active">Estado</label>
+                            <select class="form-select" id="collaborator-create-active"
+                                    name="ativo">
+                                <option value="true" selected>Ativo</option>
+                                <option value="false">Inativo</option>
+                            </select>
+                        </div>
+                        <label class="collaborator-permission-option"
+                               for="collaborator-create-reception">
+                            <span>
+                                <strong>Permissão de rececionista</strong>
+                                <small>Pode aceitar trabalhos e definir prazos.</small>
+                            </span>
+                            <input class="form-check-input" id="collaborator-create-reception"
+                                   name="rececao_trabalhos" type="checkbox">
+                        </label>
+                        <p class="dashboard-status collaborator-edit-status"
+                           id="collaborator-create-status" role="status"
+                           aria-live="polite" hidden></p>
+                    </div>
+                    <div class="collaborator-invite-success" id="collaborator-invite-success"
+                         hidden>
+                        <p class="dashboard-status" role="status">
+                            Colaborador criado. Copie e envie este convite para definir a
+                            palavra-passe; o link expira em 7 dias.
+                        </p>
+                        <label for="collaborator-invite-link">Link de convite</label>
+                        <div class="collaborator-invite-link-row">
+                            <input class="form-control" id="collaborator-invite-link"
+                                   type="text" readonly>
+                            <button class="btn btn-outline-secondary" id="copy-collaborator-invite"
+                                    type="button">Copiar link</button>
+                        </div>
+                        <p class="dashboard-status collaborator-edit-status"
+                           id="collaborator-invite-status" role="status"
+                           aria-live="polite" hidden></p>
+                    </div>
+                </div>
+                <div class="modal-footer" id="collaborator-create-actions">
+                    <button class="btn btn-outline-secondary" type="button"
+                            data-bs-dismiss="modal">Cancelar</button>
+                    <button class="btn btn-gold" id="save-new-collaborator-button"
+                            type="submit">Guardar colaborador</button>
+                </div>
+                <div class="modal-footer" id="collaborator-invite-actions" hidden>
+                    <button class="btn btn-gold" type="button"
+                            data-bs-dismiss="modal">Concluir</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
-<script type="module" src="{% static 'js/admin-collaborator-list.js' %}?v=2"></script>
+<script type="module" src="{% static 'js/admin-collaborator-list.js' %}?v=4"></script>
 {% endblock %}

@@ -50,6 +50,14 @@ async function refreshAccessToken() {
     }
 }
 
+async function parseJsonResponse(response, errorMessage) {
+    try {
+        return await response.json();
+    } catch {
+        throw new Error(`${errorMessage} (HTTP ${response.status}).`);
+    }
+}
+
 export async function apiRequest(path, options = {}) {
     const { body, responseType, ...fetchOptions } = options;
     const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
@@ -84,7 +92,17 @@ export async function apiRequest(path, options = {}) {
         throw new Error("A sessão terminou. Inicie sessão novamente.");
     }
     if (!response.ok) {
-        const payload = await response.json();
+        const contentType = response.headers.get("Content-Type") || "";
+        if (!contentType.toLowerCase().includes("json")) {
+            throw new Error(`O servidor respondeu com um erro (HTTP ${response.status}).`);
+        }
+        const payload = await parseJsonResponse(
+            response,
+            "O servidor respondeu com um erro",
+        );
+        if (!payload || typeof payload !== "object") {
+            throw new Error(`O servidor respondeu com um erro (HTTP ${response.status}).`);
+        }
         const detail = payload.detail || Object.entries(payload)
             .map(([field, messages]) => {
                 const message = Array.isArray(messages) ? messages.join(" ") : String(messages);
@@ -99,5 +117,5 @@ export async function apiRequest(path, options = {}) {
     if (responseType === "blob") {
         return response.blob();
     }
-    return response.json();
+    return parseJsonResponse(response, "O servidor devolveu uma resposta inválida");
 }

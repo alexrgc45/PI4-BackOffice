@@ -65,6 +65,8 @@ class MedicoResponsavel(models.Model):
 class Colaborador(models.Model):
     utilizador = models.OneToOneField('Utilizador', models.DO_NOTHING, primary_key=True)
     nome = models.CharField(max_length=255)
+    telefone = models.CharField(max_length=50, blank=True, null=True)
+    funcao_especialidade = models.CharField(max_length=150, blank=True, null=True)
     ativo = models.BooleanField()
 
     class Meta:

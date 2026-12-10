@@ -75,25 +75,18 @@
                     <span class="nav-mark" aria-hidden="true">09</span>
                     <span>Notificações</span>
                 </a>
-                <a class="sidebar-link{% if active_page == 'messages' %} active{% endif %}"
-                   data-admin-only
-                   href="{% url 'core:admin_messages' %}"
-                   {% if active_page == 'messages' %}aria-current="page"{% endif %}>
-                    <span class="nav-mark" aria-hidden="true">10</span>
-                    <span>Mensagens</span>
-                </a>
                 <a class="sidebar-link{% if active_page == 'permissions' %} active{% endif %}"
                    data-admin-only
                    href="{% url 'core:permission_list' %}"
                    {% if active_page == 'permissions' %}aria-current="page"{% endif %}>
-                    <span class="nav-mark" aria-hidden="true">11</span>
+                    <span class="nav-mark" aria-hidden="true">10</span>
                     <span>Permissões</span>
                 </a>
                 <a class="sidebar-link{% if active_page == 'stages' %} active{% endif %}"
                    data-admin-only
                    href="{% url 'core:stage_configuration' %}"
                    {% if active_page == 'stages' %}aria-current="page"{% endif %}>
-                    <span class="nav-mark" aria-hidden="true">12</span>
+                    <span class="nav-mark" aria-hidden="true">11</span>
                     <span>Configuração de etapas</span>
                 </a>
             </nav>

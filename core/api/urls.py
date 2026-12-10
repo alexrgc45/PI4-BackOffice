@@ -6,6 +6,8 @@ from .views import (
     AdminPasswordChangeView,
     AdminProfileView,
     ClienteListView,
+    ColaboradorDetailView,
+    CollaboratorInvitationView,
     ColaboradorListView,
     CurrentUserView,
     EncomendaRececaoListView,
@@ -31,6 +33,7 @@ from .views import (
     TrabalhoExecucaoEtapaView,
     TrabalhoExecucaoView,
     TrabalhoRealizadosView,
+    TrabalhoReabrirView,
     TrabalhoFicheiroDeleteView,
     TrabalhoFicheiroDownloadView,
     TrabalhoFicheiroUploadView,
@@ -48,6 +51,11 @@ router.register("trabalhos", TrabalhoViewSet, basename="trabalho")
 urlpatterns = [
     path("trabalhos/criar/", TrabalhoCreateView.as_view(), name="trabalho-criar"),
     path("trabalhos/realizados/", TrabalhoRealizadosView.as_view(), name="trabalhos-realizados"),
+    path(
+        "trabalhos/<int:pk>/reabrir/",
+        TrabalhoReabrirView.as_view(),
+        name="trabalho-reabrir",
+    ),
     path(
         "trabalhos/<int:pk>/execucao/",
         TrabalhoExecucaoView.as_view(),
@@ -108,7 +116,17 @@ urlpatterns = [
         name="admin-password-change",
     ),
     path("clientes/", ClienteListView.as_view(), name="cliente-list"),
+    path(
+        "colaboradores/<int:pk>/",
+        ColaboradorDetailView.as_view(),
+        name="colaborador-detail",
+    ),
     path("colaboradores/", ColaboradorListView.as_view(), name="colaborador-list"),
+    path(
+        "convites/colaborador/",
+        CollaboratorInvitationView.as_view(),
+        name="convite-colaborador",
+    ),
     path(
         "utilizadores/pendentes/",
         UtilizadorPendenteListView.as_view(),

@@ -1,5 +1,9 @@
+import hashlib
 import os
+import secrets
 import uuid
+from datetime import timedelta
+from urllib.parse import urlencode
 
 from django.contrib.auth.hashers import make_password
 from django.core.files.storage import default_storage
@@ -7,6 +11,7 @@ from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.db.models import F, Max, Q
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
+from django.urls import reverse
 from django.utils import timezone
 from rest_framework import generics, viewsets
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
@@ -58,6 +63,9 @@ from .roles import (
 from .serializers import (
     AdminPasswordChangeSerializer,
     AdminProfileSerializer,
+    AdminColaboradorCreateSerializer,
+    AdminColaboradorUpdateSerializer,
+    CollaboratorInvitationAcceptSerializer,
     ClienteSerializer,
     ColaboradorSerializer,
     CurrentUserSerializer,
@@ -86,6 +94,7 @@ from .serializers import (
 
 COLLABORATOR_HIDDEN_WORK_STATES = (
     "Em Avaliação",
+    "pendente",
     "Concluído",
     "Entregue",
     "concluido",
@@ -196,18 +205,22 @@ class ClientePedidoCreateView(APIView):
                 paciente_nome=data["paciente_nome"],
                 paciente_idade=data.get("paciente_idade"),
                 paciente_sexo=data.get("paciente_sexo", "outro"),
-                estado="Em Avaliação",
+                estado="pendente",
                 data_criacao=now,
                 data_aceitacao=None,
             )
+            observations = data.get("observacoes") or ""
+            if data.get("prioridade") == "Urgente":
+                observations = f"[Urgente] {observations}".strip()
             work = Trabalho.objects.create(
                 encomenda=order,
                 tipo_trabalho=data["tipo_trabalho"],
                 natureza=data["natureza"],
-                estado="Em Avaliação",
+                estado="pendente",
                 cor=data.get("cor") or None,
+                data_limite=data.get("data_limite"),
                 data_proxima_consulta=data.get("data_proxima_consulta"),
-                observacoes=data.get("observacoes") or None,
+                observacoes=observations or None,
                 criado_em=now,
                 atualizado_em=now,
             )
@@ -467,7 +480,11 @@ class ClienteListView(generics.ListAPIView):
     permission_classes = (IsAdministrator,)
 
     def get_queryset(self):
-        return Cliente.objects.order_by("nome", "pk")
+        return (
+            Cliente.objects.select_related("utilizador")
+            .prefetch_related("medicos_responsaveis")
+            .order_by("nome", "pk")
+        )
 
 
 class ColaboradorListView(generics.ListAPIView):
@@ -478,6 +495,119 @@ class ColaboradorListView(generics.ListAPIView):
         return Colaborador.objects.select_related("utilizador").prefetch_related(
             "permissoes"
         ).order_by("nome", "pk")
+
+    def post(self, request):
+        serializer = AdminColaboradorCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        now = timezone.now()
+        token = secrets.token_urlsafe(32)
+
+        with transaction.atomic():
+            user = Utilizador.objects.create(
+                email=data["email"],
+                password_hash=make_password(None),
+                ativo=data["ativo"],
+                criado_em=now,
+                atualizado_em=now,
+            )
+            collaborator = Colaborador.objects.create(
+                utilizador=user,
+                nome=data["nome"],
+                telefone=data["telefone"],
+                funcao_especialidade=data["funcao_especialidade"],
+                ativo=data["ativo"],
+            )
+            for code in data["permissoes"]:
+                PermissaoColaborador.objects.create(
+                    colaborador=collaborator,
+                    codigo=code,
+                    concedida_por=request.user,
+                )
+            Convite.objects.create(
+                email=user.email,
+                token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+                perfil=COLLABORATOR,
+                criado_por=request.user,
+                criado_em=now,
+                expira_em=now + timedelta(days=7),
+                utilizador_criado=user,
+            )
+
+        response_data = dict(ColaboradorSerializer(collaborator).data)
+        invite_path = reverse("core:collaborator_invitation")
+        response_data["link_convite"] = request.build_absolute_uri(
+            f"{invite_path}?{urlencode({'token': token})}"
+        )
+        response = Response(response_data, status=201)
+        response["Cache-Control"] = "no-store"
+        return response
+
+
+class ColaboradorDetailView(generics.RetrieveUpdateAPIView):
+    serializer_class = AdminColaboradorUpdateSerializer
+    permission_classes = (IsAdministrator,)
+    queryset = Colaborador.objects.select_related("utilizador").prefetch_related(
+        "permissoes"
+    )
+
+
+class CollaboratorInvitationView(APIView):
+    permission_classes = (AllowAny,)
+
+    def get_invitation(self, token, lock=False):
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        invitations = Convite.objects.select_related("utilizador_criado").filter(
+            token_hash=token_hash,
+            perfil=COLLABORATOR,
+            utilizador_criado__isnull=False,
+        )
+        if lock:
+            invitations = invitations.select_for_update()
+        invitation = invitations.first()
+
+        if (
+            invitation is None
+            or invitation.usado_em is not None
+            or invitation.expira_em <= timezone.now()
+            or not Colaborador.objects.filter(
+                utilizador_id=invitation.utilizador_criado_id
+            ).exists()
+        ):
+            raise ValidationError(
+                {"token": "O convite é inválido, expirou ou já foi utilizado."}
+            )
+        return invitation
+
+    def get(self, request):
+        token = request.query_params.get("token", "")
+        invitation = self.get_invitation(token)
+        response = Response(
+            {
+                "email": invitation.email,
+                "nome": invitation.utilizador_criado.colaborador.nome,
+            }
+        )
+        response["Cache-Control"] = "no-store"
+        return response
+
+    def post(self, request):
+        serializer = CollaboratorInvitationAcceptSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        with transaction.atomic():
+            invitation = self.get_invitation(data["token"], lock=True)
+            user = invitation.utilizador_criado
+            user.password_hash = make_password(data["password"])
+            user.atualizado_em = timezone.now()
+            user.save(update_fields=("password_hash", "atualizado_em"))
+            invitation.usado_em = timezone.now()
+            invitation.save(update_fields=("usado_em",))
+
+        return Response(
+            {"detail": "Password definida. Já pode iniciar sessão."}
+        )
 
 
 class UtilizadorPendenteListView(generics.ListAPIView):
@@ -871,6 +1001,76 @@ class TrabalhoRealizadosView(APIView):
         return Response(serializer.data)
 
 
+class TrabalhoReabrirView(APIView):
+    permission_classes = (IsAdministrator,)
+    completed_states = ("concluido", "Concluído", "Entregue")
+
+    def post(self, request, pk):
+        now = timezone.now()
+        with transaction.atomic():
+            work = get_object_or_404(
+                Trabalho.objects.select_for_update(),
+                pk=pk,
+            )
+            if work.estado not in self.completed_states:
+                raise ValidationError(
+                    {"detail": "Só é possível reabrir trabalhos concluídos ou entregues."}
+                )
+
+            next_order = (
+                EtapaTrabalho.objects.filter(trabalho=work).aggregate(
+                    highest_order=Max("ordem")
+                )["highest_order"]
+                or 0
+            ) + 1
+            stage = EtapaTrabalho.objects.create(
+                trabalho=work,
+                template_etapa=None,
+                nome="Reparação / manutenção",
+                ordem=next_order,
+                estado="pendente",
+                ativa=True,
+                criada_em=now,
+                atualizada_em=now,
+            )
+            previous_state = work.estado
+            work.estado = "em_progresso"
+            work.data_finalizacao = None
+            work.justificacao_standby = None
+            work.atualizado_em = now
+            work.save(
+                update_fields=(
+                    "estado",
+                    "data_finalizacao",
+                    "justificacao_standby",
+                    "atualizado_em",
+                )
+            )
+            Auditoria.objects.create(
+                utilizador=request.user,
+                trabalho=work,
+                origem="backoffice",
+                entidade="trabalho",
+                entidade_id=work.pk,
+                acao="atualizar",
+                detalhes={
+                    "acao": "trabalho_reaberto_reparacao",
+                    "estado_anterior": previous_state,
+                    "estado_novo": work.estado,
+                    "etapa": stage.nome,
+                },
+                data_hora=now,
+            )
+
+        return Response(
+            {
+                "trabalho_id": work.pk,
+                "etapa_id": stage.pk,
+                "estado": "Em Processamento",
+            }
+        )
+
+
 class TrabalhoExecucaoView(APIView):
     permission_classes = (IsLaboratoryStaff,)
     activity_states = {
@@ -973,6 +1173,7 @@ class TrabalhoExecucaoView(APIView):
                 "retomar": "Etapa retomada",
                 "standby": "Etapa em standby",
                 "cancelar": "Etapa reaberta",
+                "trabalho_reaberto_reparacao": "Trabalho reaberto para reparação/manutenção",
                 "concluir": (
                     "Etapa concluída · próxima etapa indicada"
                     if details.get("etapa_seguinte_id")
@@ -983,6 +1184,9 @@ class TrabalhoExecucaoView(APIView):
 
             if action == "pedido_cliente_criado":
                 detail_parts.append("Estado: Em Avaliação")
+            elif action == "trabalho_reaberto_reparacao":
+                if details.get("etapa"):
+                    detail_parts.append(f"Etapa criada: {details['etapa']}")
             elif audit.entidade == "etapa_trabalho":
                 previous_state = details.get("estado_anterior")
                 new_state = details.get("estado_novo")
@@ -1389,7 +1593,6 @@ class TrabalhoExecucaoEtapaView(APIView):
         return (
             RegistoEtapa.objects.select_for_update()
             .filter(etapa_trabalho=stage, data_fim__isnull=True)
-            .select_related("colaborador", "encaminhado_para")
             .order_by("-data_inicio", "-pk")
             .first()
         )
@@ -1398,7 +1601,6 @@ class TrabalhoExecucaoEtapaView(APIView):
         return (
             RegistoEtapa.objects.select_for_update()
             .filter(etapa_trabalho=stage)
-            .select_related("colaborador", "encaminhado_para")
             .order_by("-data_inicio", "-pk")
             .first()
         )
@@ -1586,6 +1788,16 @@ class TrabalhoExecucaoEtapaView(APIView):
                 )
             if stage is None or not stage.ativa:
                 raise ValidationError({"etapa_id": "A etapa não está disponível."})
+
+            if action in ("atribuir", "assumir") and any(
+                item.pk != stage.pk
+                and item.ativa
+                and item.estado in ("em_progresso", "standby")
+                for item in stages
+            ):
+                raise ValidationError(
+                    {"etapa_id": "Conclui ou retoma a etapa ativa antes de iniciar outra."}
+                )
 
             active_record = self.get_active_record(stage)
             latest_record = self.get_latest_record(stage)
@@ -1976,7 +2188,7 @@ class TrabalhoCreateView(generics.CreateAPIView):
                 paciente_nome=data.get("patient_name", "").strip() or "Paciente por identificar",
                 paciente_idade=data.get("patient_age"),
                 paciente_sexo=data.get("patient_sex", "outro"),
-                estado="pendente",
+                estado="aceite",
                 data_criacao=now,
                 data_aceitacao=now,
             )
@@ -2122,7 +2334,10 @@ class EncomendaRececaoListView(generics.ListAPIView):
 
     def get_queryset(self):
         return (
-            Encomenda.objects.filter(estado="Em Avaliação")
+            Encomenda.objects.filter(
+                Q(estado="pendente", data_aceitacao__isnull=True)
+                | Q(estado="Em Avaliação", data_aceitacao__isnull=True)
+            )
             .select_related("cliente")
             .prefetch_related(
                 "trabalho_set__tipo_trabalho",
@@ -2144,7 +2359,10 @@ class EncomendaRececaoAcceptView(APIView):
                 Encomenda.objects.select_for_update().select_related("cliente"),
                 pk=pk,
             )
-            if order.estado != "Em Avaliação":
+            if (
+                order.estado not in ("pendente", "Em Avaliação")
+                or order.data_aceitacao is not None
+            ):
                 raise ValidationError(
                     {"detail": "Este pedido já não está a aguardar análise."}
                 )
@@ -2159,7 +2377,7 @@ class EncomendaRececaoAcceptView(APIView):
                     {"detail": "O pedido não tem os dados de trabalho necessários."}
                 )
 
-            order.estado = "Aceite"
+            order.estado = "aceite"
             order.aceite_por = request.user
             order.data_aceitacao = now
             order.save(
@@ -2204,6 +2422,6 @@ class EncomendaRececaoAcceptView(APIView):
             {
                 "encomenda_id": order.pk,
                 "trabalho_id": work.pk,
-                "estado": order.estado,
+                "estado": "Aceite",
             }
         )

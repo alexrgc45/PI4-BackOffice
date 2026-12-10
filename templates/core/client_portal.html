@@ -71,20 +71,131 @@
 
             <section class="client-view" data-client-view="new-order" hidden>
                 <div class="client-page-intro"><p class="portal-kicker">PEDIDO DE TRABALHO</p><h2>Criar novo pedido</h2><p>O pedido ficará “Em Avaliação” até ser analisado pelo laboratório.</p></div>
-                <form class="portal-panel portal-form" id="client-order-form">
-                    <div class="portal-form-grid">
-                        <label>Nome do paciente<input class="portal-input" name="paciente_nome" required maxlength="255"></label>
-                        <label>Idade<input class="portal-input" name="paciente_idade" type="number" min="0" max="150"></label>
-                        <label>Sexo<select class="portal-input" name="paciente_sexo"><option value="outro">Outro / não indicado</option><option value="F">Feminino</option><option value="M">Masculino</option></select></label>
-                        <label>Tipo de trabalho<select class="portal-input" name="tipo_trabalho_id" id="client-order-type" required><option value="">A carregar tipos…</option></select></label>
-                        <label>Natureza<input class="portal-input" name="natureza" required maxlength="100" placeholder="Ex.: Prótese fixa"></label>
-                        <label>Cor<input class="portal-input" name="cor" maxlength="50" placeholder="Opcional"></label>
-                        <label>Próxima consulta<input class="portal-input" name="data_proxima_consulta" type="date"></label>
-                        <label class="portal-form-wide">Materiais<select class="portal-input portal-multi-select" name="material_ids" id="client-order-materials" multiple size="4"></select><small>Usa Ctrl (Windows) ou Cmd (Mac) para selecionar vários.</small></label>
-                        <label class="portal-form-wide">Dentes (numeração FDI, separados por vírgulas)<input class="portal-input" name="dentes" placeholder="Ex.: 11, 12, 21"></label>
-                        <label class="portal-form-wide">Observações<textarea class="portal-input" name="observacoes" rows="4" maxlength="5000"></textarea></label>
+                <form class="client-order-creation-form" id="client-order-form">
+                    <section class="creation-section" aria-labelledby="client-identification-heading">
+                        <div class="creation-section-heading">
+                            <span>01</span>
+                            <div>
+                                <h2 id="client-identification-heading">Identificação</h2>
+                                <p>Preencha os dados do paciente e da encomenda.</p>
+                            </div>
+                        </div>
+                        <div class="creation-grid">
+                            <div class="creation-field">
+                                <label for="client-order-clinic">Cliente / Entidade</label>
+                                <input id="client-order-clinic" class="form-control" type="text" readonly>
+                            </div>
+                            <div class="creation-field">
+                                <label for="client-order-patient">Nome do paciente</label>
+                                <input id="client-order-patient" class="form-control" name="paciente_nome" type="text" maxlength="255" required>
+                            </div>
+                            <div class="creation-field">
+                                <label for="client-order-sex">Sexo</label>
+                                <select id="client-order-sex" class="form-select" name="paciente_sexo">
+                                    <option value="outro">Outro / não indicado</option>
+                                    <option value="M">Masculino</option>
+                                    <option value="F">Feminino</option>
+                                </select>
+                            </div>
+                            <div class="creation-field">
+                                <label for="client-order-age">Idade</label>
+                                <input id="client-order-age" class="form-control" name="paciente_idade" type="number" min="0" max="150">
+                            </div>
+                            <div class="creation-field">
+                                <label for="client-order-consultation">Próxima consulta</label>
+                                <input id="client-order-consultation" class="form-control" name="data_proxima_consulta" type="date">
+                            </div>
+                        </div>
+                    </section>
+
+                    <section class="creation-section" aria-labelledby="client-configuration-heading">
+                        <div class="creation-section-heading">
+                            <span>02</span>
+                            <div>
+                                <h2 id="client-configuration-heading">Configurar trabalho</h2>
+                                <p>Tipo, natureza e materiais necessários.</p>
+                            </div>
+                        </div>
+                        <div class="creation-field">
+                            <label>Itens do trabalho</label>
+                            <div class="work-type-tabs" id="client-order-type-tabs" role="group" aria-label="Tipos de trabalho"></div>
+                            <input id="client-order-type-id" type="hidden" value="">
+                        </div>
+                        <div class="creation-grid creation-grid-three">
+                            <div class="creation-field">
+                                <label>Natureza</label>
+                                <div class="nature-toggle" id="client-order-nature-toggle" role="group" aria-label="Natureza do trabalho">
+                                    <button type="button" data-nature="Físico" aria-pressed="false">Físico</button>
+                                    <button class="selected" type="button" data-nature="Digital" aria-pressed="true">Digital</button>
+                                </div>
+                                <input id="client-order-nature" type="hidden" value="Digital">
+                            </div>
+                            <div class="creation-field">
+                                <label for="client-order-shade">Cor</label>
+                                <input id="client-order-shade" class="form-control" name="cor" type="text" maxlength="50" placeholder="Ex.: A2">
+                            </div>
+                            <div class="creation-field">
+                                <label for="client-order-deadline">Prazo de entrega</label>
+                                <input id="client-order-deadline" class="form-control" name="data_limite" type="date">
+                            </div>
+                        </div>
+                        <div class="creation-field materials-field">
+                            <label for="client-order-material-select">Materiais necessários</label>
+                            <div class="add-item-row">
+                                <select id="client-order-material-select" class="form-select">
+                                    <option value="">Selecionar material</option>
+                                </select>
+                                <button class="add-item-button" id="client-order-add-material" type="button">Adicionar</button>
+                            </div>
+                            <div class="selected-items" id="client-order-selected-materials" aria-live="polite"></div>
+                        </div>
+                    </section>
+
+                    <section class="creation-section" aria-labelledby="client-odontogram-heading">
+                        <div class="creation-section-heading">
+                            <span>03</span>
+                            <div>
+                                <h2 id="client-odontogram-heading">Odontograma interativo - opcional</h2>
+                                <p>Selecione os dentes envolvidos neste trabalho.</p>
+                            </div>
+                            <button class="odontogram-clear" id="client-order-clear-teeth" type="button">Limpar seleção</button>
+                        </div>
+                        <div class="odontogram" id="client-order-odontogram" aria-label="Odontograma"></div>
+                    </section>
+
+                    <section class="creation-section" aria-labelledby="client-review-heading">
+                        <div class="creation-section-heading">
+                            <span>04</span>
+                            <div>
+                                <h2 id="client-review-heading">Anexos e revisão</h2>
+                                <p>Informação complementar para o laboratório.</p>
+                            </div>
+                        </div>
+                        <label class="upload-zone" for="client-order-files">
+                            <span class="upload-icon" aria-hidden="true">↑</span>
+                            <strong>Carregamento de ficheiros indisponível</strong>
+                            <small>STL, PDF, JPG ou PNG</small>
+                        </label>
+                        <p class="creation-field-note">Os anexos ainda não são enviados nem guardados.</p>
+                        <input id="client-order-files" type="file" accept=".stl,.pdf,.jpg,.jpeg,.png" multiple disabled hidden>
+                        <div class="creation-grid">
+                            <div class="creation-field">
+                                <label for="client-order-notes">Notas técnicas e observações</label>
+                                <textarea id="client-order-notes" class="form-control" name="observacoes" rows="4" maxlength="5000" placeholder="Indicações técnicas e observações..."></textarea>
+                            </div>
+                            <div class="creation-field">
+                                <label for="client-order-priority">Prioridade</label>
+                                <select id="client-order-priority" class="form-select" name="prioridade">
+                                    <option value="Normal">Normal</option>
+                                    <option value="Urgente">Urgente</option>
+                                </select>
+                            </div>
+                        </div>
+                    </section>
+                    <div class="creation-actions">
+                        <button class="creation-cancel" type="button" id="client-order-cancel">Cancelar</button>
+                        <button class="create-work-submit" type="submit" id="client-order-submit">Enviar pedido</button>
                     </div>
-                    <div class="portal-form-actions"><button class="portal-primary-button" type="submit" id="client-order-submit">Enviar pedido</button></div>
                 </form>
             </section>
 
@@ -132,5 +243,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script type="module" src="{% static 'js/client-portal.js' %}?v=20261203-0001"></script>
+<script type="module" src="{% static 'js/client-portal.js' %}?v=20261207-0001"></script>
 {% endblock %}
