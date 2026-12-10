@@ -138,4 +138,79 @@ void main() {
       ]);
     },
   );
+
+  test(
+    'loads the catalog and creates a client order through the API',
+    () async {
+      final requests = <http.BaseRequest>[];
+      final client = MockClient((request) async {
+        requests.add(request);
+        expect(request.headers['Authorization'], 'Bearer client-token');
+        if (request.url.path == '/api/v1/cliente/catalogo/') {
+          return http.Response(
+            jsonEncode({
+              'tipos_trabalho': [
+                {'id': 5, 'nome': 'Coroa'},
+              ],
+              'materiais': [
+                {'id': 8, 'nome': 'Zircónia'},
+              ],
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        expect(request.url.path, '/api/v1/cliente/pedidos/');
+        expect(request.method, 'POST');
+        expect(jsonDecode(request.body), {
+          'paciente_nome': 'Ana Silva',
+          'paciente_idade': 42,
+          'paciente_sexo': 'F',
+          'tipo_trabalho_id': 5,
+          'natureza': 'Digital',
+          'material_ids': [8],
+          'dentes': [11, 21],
+          'cor': null,
+          'observacoes': 'Pedido prioritário',
+          'data_proxima_consulta': '2026-12-10',
+        });
+        return http.Response(
+          jsonEncode({
+            'encomenda_id': 31,
+            'trabalho_id': 42,
+            'estado': 'pendente',
+          }),
+          201,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+      addTearDown(client.close);
+      final api = ClienteApi(
+        client: client,
+        baseUri: Uri.parse('https://api.example.test/api/v1/'),
+      );
+
+      final catalogo = await api.obterCatalogo();
+      final pedido = await api.criarPedido(
+        pacienteNome: 'Ana Silva',
+        pacienteIdade: 42,
+        pacienteSexo: 'F',
+        tipoTrabalhoId: 5,
+        natureza: 'Digital',
+        materialIds: [8],
+        dentes: [11, 21],
+        observacoes: 'Pedido prioritário',
+        proximaConsulta: DateTime(2026, 12, 10),
+      );
+
+      expect(catalogo.tiposTrabalho.single.nome, 'Coroa');
+      expect(catalogo.materiais.single.id, 8);
+      expect(pedido.encomendaId, 31);
+      expect(pedido.trabalhoId, 42);
+      expect(
+        requests.map((request) => '${request.method} ${request.url.path}'),
+        ['GET /api/v1/cliente/catalogo/', 'POST /api/v1/cliente/pedidos/'],
+      );
+    },
+  );
 }

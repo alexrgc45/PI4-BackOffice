@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'detalhe_trabalho_page.dart';
+import '../route_names.dart';
+import '../services/admin_api.dart';
+import '../services/auth_api.dart';
 
 class TrabalhosAdminPage extends StatefulWidget {
   const TrabalhosAdminPage({super.key});
@@ -11,6 +13,48 @@ class TrabalhosAdminPage extends StatefulWidget {
 
 class _TrabalhosAdminPageState extends State<TrabalhosAdminPage> {
   int _selectedIndex = 1; // "Trabalhos" está selecionado
+  final AdminApi _api = AdminApi.instance;
+  List<AdminTrabalho> _trabalhos = const [];
+  bool _aCarregar = true;
+  String? _erro;
+
+  @override
+  void initState() {
+    super.initState();
+    _carregar();
+  }
+
+  Future<void> _carregar() async {
+    setState(() {
+      _aCarregar = true;
+      _erro = null;
+    });
+    try {
+      final trabalhos = await _api.listarTrabalhos();
+      if (mounted) setState(() => _trabalhos = trabalhos);
+    } on AuthApiException catch (error) {
+      if (mounted) setState(() => _erro = error.message);
+    } finally {
+      if (mounted) setState(() => _aCarregar = false);
+    }
+  }
+
+  static Color _corEstado(String estado) {
+    final normalized = estado.toLowerCase();
+    if (normalized.contains('conclu') || normalized.contains('avalia')) {
+      return const Color(0xFF1EC8C8);
+    }
+    if (normalized.contains('espera') || normalized.contains('standby')) {
+      return const Color(0xFFD9822B);
+    }
+    return const Color(0xFFE55353);
+  }
+
+  static String _formatarData(DateTime? data) {
+    if (data == null) return 'Sem prazo definido';
+    return '${data.day.toString().padLeft(2, '0')}/'
+        '${data.month.toString().padLeft(2, '0')}/${data.year}';
+  }
 
   // Paleta de cores do protótipo
   static const Color bgDark = Color(0xFF0D0D0D);
@@ -156,14 +200,22 @@ class _TrabalhosAdminPageState extends State<TrabalhosAdminPage> {
                 const SizedBox(width: 8),
                 _buildHeaderIconButton(
                   icon: Icons.notifications_none_rounded,
-                  hasBadge: true,
-                  onTap: () {},
+                  hasBadge: false,
+                  onTap: () =>
+                      Navigator.of(context)
+                          .pushNamed(AppRouteNames.adminNotificacoesPath),
                 ),
                 const SizedBox(width: 8),
                 _buildHeaderIconButton(
                   icon: Icons.logout_rounded,
                   hasBadge: false,
-                  onTap: () {},
+                  onTap: () {
+                    AuthApi.currentSession = null;
+                    Navigator.of(context).pushNamedAndRemoveUntil(
+                      AppRouteNames.loginPath,
+                      (route) => false,
+                    );
+                  },
                 ),
               ],
             ),
@@ -270,8 +322,10 @@ class _TrabalhosAdminPageState extends State<TrabalhosAdminPage> {
         borderRadius: BorderRadius.circular(12),
       ),
       child: ElevatedButton.icon(
-        onPressed: () {
-          // TODO: Ação de criar trabalho em nome de cliente
+        onPressed: () async {
+          final created = await Navigator.of(context)
+              .pushNamed(AppRouteNames.adminCriarTrabalhoPath);
+          if (created == true) _carregar();
         },
         style: ElevatedButton.styleFrom(
           backgroundColor: Colors.transparent,
@@ -295,6 +349,12 @@ class _TrabalhosAdminPageState extends State<TrabalhosAdminPage> {
 
   /// Lista de Trabalhos do Laboratório
   Widget _buildTrabalhosListSection(BuildContext context) {
+    final ordered = [..._trabalhos]
+      ..sort((a, b) {
+        if (a.dataLimite == null) return 1;
+        if (b.dataLimite == null) return -1;
+        return a.dataLimite!.compareTo(b.dataLimite!);
+      });
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -307,73 +367,62 @@ class _TrabalhosAdminPageState extends State<TrabalhosAdminPage> {
           ),
         ),
         const SizedBox(height: 4),
-        const Text(
-          '4 de 4 trabalhos',
-          style: TextStyle(color: textGrey, fontSize: 11),
+        Text(
+          _aCarregar
+              ? 'A carregar trabalhos…'
+              : '${_trabalhos.length} trabalhos',
+          style: const TextStyle(color: textGrey, fontSize: 11),
         ),
         const SizedBox(height: 14),
-        _buildTrabalhoCard(
-          clientName: 'Mariana Lopes',
-          code: '#PT 2026-184 • Digital',
-          workType: 'Coroa Dissilicato',
-          doctor: 'Dr. Tomás Reis',
-          date: '12/10/2026',
-          daysLeft: '0 dias',
-          statusText: 'EM PROCESSAMENTO',
-          statusColor: const Color(0xFFE55353),
-          onTap: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => const DetalheTrabalhoPage(
-                  codigo: '#PT 2026-184 • Digital',
-                  cliente: 'Mariana Lopes',
-                  tipoTrabalho: 'Coroa Dissilicato',
-                  medico: 'Dr. Tomás Reis',
-                  dataEntrega: '12/10/2026',
-                  estado: 'Em processamento',
-                  corEstado: Color(0xFFE55353),
+        if (_erro != null)
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _erro!,
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
                 ),
               ),
-            );
-          },
-        ),
-        const SizedBox(height: 12),
-        _buildTrabalhoCard(
-          clientName: 'João Ferreira',
-          code: '#PT 2026-179 • Físico',
-          workType: 'Prótese Acrílica',
-          doctor: 'Dra. Inês Matos',
-          date: '13/10/2026',
-          daysLeft: '0 dias',
-          statusText: 'EM PROVA',
-          statusColor: const Color(0xFFD9822B),
-          onTap: () {},
-        ),
-        const SizedBox(height: 12),
-        _buildTrabalhoCard(
-          clientName: 'António Vale',
-          code: '#PT 2026-172 • Físico',
-          workType: 'Prótese Esquelética',
-          doctor: 'Dra. Rita Alves',
-          date: '16/10/2026',
-          daysLeft: '0 dias',
-          statusText: 'EM ESPERA',
-          statusColor: const Color(0xFF1EC8C8),
-          onTap: () {},
-        ),
-        const SizedBox(height: 12),
-        _buildTrabalhoCard(
-          clientName: 'Sofia Mendes',
-          code: '#PT 2026-169 • Digital',
-          workType: 'Provisório CAD/CAM',
-          doctor: 'Dr. Carlos Silva',
-          date: '18/10/2026',
-          daysLeft: '2 dias',
-          statusText: 'EM AVALIAÇÃO',
-          statusColor: const Color(0xFF1EC8C8),
-          onTap: () {},
-        ),
+              IconButton(
+                onPressed: _carregar,
+                icon: const Icon(Icons.refresh, color: goldPrimary),
+              ),
+            ],
+          )
+        else if (_aCarregar)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(20),
+              child: CircularProgressIndicator(color: goldPrimary),
+            ),
+          )
+        else if (ordered.isEmpty)
+          const Text(
+            'Não existem trabalhos registados.',
+            style: TextStyle(color: textGrey, fontSize: 12),
+          )
+        else
+          ...ordered.map(
+            (trabalho) => Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _buildTrabalhoCard(
+                clientName: trabalho.paciente,
+                code: '#${trabalho.id} · ${trabalho.natureza}',
+                workType: '${trabalho.tipo} · ${trabalho.cliente}',
+                doctor: 'Estado: ${trabalho.estado}',
+                date: _formatarData(trabalho.dataLimite),
+                daysLeft: trabalho.dataLimite == null
+                    ? ''
+                    : '${trabalho.dataLimite!.difference(DateTime.now()).inDays} dias',
+                statusText: trabalho.estado.toUpperCase(),
+                statusColor: _corEstado(trabalho.estado),
+                onTap: () => Navigator.of(context).pushNamed(
+                  AppRouteNames.adminTrabalhoDetalhePath,
+                  arguments: trabalho,
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -506,7 +555,7 @@ class _TrabalhosAdminPageState extends State<TrabalhosAdminPage> {
         children: [
           _buildNavItem(0, Icons.grid_view_rounded, 'Resumo', () {
             setState(() => _selectedIndex = 0);
-            // TODO: Navegar para a home page
+            Navigator.of(context).pushReplacementNamed(AppRouteNames.adminPath);
           }),
           _buildNavItem(1, Icons.assignment_outlined, 'Trabalhos', () {
             setState(() => _selectedIndex = 1);
@@ -514,7 +563,7 @@ class _TrabalhosAdminPageState extends State<TrabalhosAdminPage> {
           _buildCreateNavItem(),
           _buildNavItem(3, Icons.person_outline_rounded, 'Perfil', () {
             setState(() => _selectedIndex = 3);
-            // TODO: Navegar para o perfil
+            Navigator.of(context).pushNamed(AppRouteNames.adminPerfilPath);
           }),
         ],
       ),
@@ -561,7 +610,7 @@ class _TrabalhosAdminPageState extends State<TrabalhosAdminPage> {
   Widget _buildCreateNavItem() {
     return GestureDetector(
       onTap: () {
-        // TODO: Ação de criar
+        Navigator.of(context).pushNamed(AppRouteNames.adminCriarTrabalhoPath);
       },
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,

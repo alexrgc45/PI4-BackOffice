@@ -1,6 +1,6 @@
 import { apiRequest, clearSession } from "./api.js";
 import { createCell, formatDate, statusTone } from "./admin-ui.js";
-import { configureStaffArea } from "./staff-area.js";
+import { configureStaffArea } from "./staff-area.js?v=20261210-0001";
 
 const receptionRows = document.querySelector("#reception-rows");
 const searchInput = document.querySelector("#reception-search");

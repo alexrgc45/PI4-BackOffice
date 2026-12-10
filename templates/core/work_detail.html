@@ -341,6 +341,13 @@
             </p>
             <p class="execution-action-status" id="execution-action-status"
                role="status" aria-live="polite"></p>
+            <div class="execution-work-completion" id="execution-work-completion" hidden>
+                <p id="execution-work-completion-message"></p>
+                <button class="execution-stage-action is-primary"
+                        id="execution-complete-work-button" type="button">
+                    Concluir trabalho
+                </button>
+            </div>
         </section>
 
         <dialog class="execution-action-dialog" id="execution-action-dialog"
@@ -461,5 +468,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script type="module" src="{% static 'js/admin-work-detail.js' %}?v=20261202-0010"></script>
+<script type="module" src="{% static 'js/admin-work-detail.js' %}?v=20261210-0002"></script>
 {% endblock %}

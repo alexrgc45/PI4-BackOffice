@@ -140,6 +140,16 @@ void main() {
 
     expect(find.byType(PortalClinicaPage), findsOneWidget);
     expect(find.text('PORTAL DA CLÍNICA'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Image &&
+            widget.image is AssetImage &&
+            (widget.image as AssetImage).assetName ==
+                'assets/images/LOGOTIPO PRÓTESE DENTÁRIA ICONE SEM FUNDO.png',
+      ),
+      findsOneWidget,
+    );
     expect(find.textContaining('este perfil ainda não tem'), findsNothing);
   });
 

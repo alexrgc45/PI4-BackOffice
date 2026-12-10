@@ -1,3 +1,10 @@
+export function hasCapability(user, permissionCode) {
+    return user.perfil === "administrador"
+        || (user.perfil === "colaborador"
+            && Array.isArray(user.permissoes)
+            && user.permissoes.includes(permissionCode));
+}
+
 export function configureStaffArea(user) {
     if (user.perfil !== "colaborador") {
         return;
@@ -9,9 +16,6 @@ export function configureStaffArea(user) {
     const sidebarName = document.querySelector("#sidebar-name");
     const sidebarAvatar = document.querySelector("#sidebar-avatar");
     const breadcrumb = document.querySelector(".breadcrumb-muted");
-    const receptionLink = document.querySelector("[data-reception-link]");
-    const canAccessReception = Array.isArray(user.permissoes)
-        && user.permissoes.includes("rececao_trabalhos");
 
     sidebarTitle.textContent = "ÁREA DO COLABORADOR";
     brandLink.href = "/colaborador/";
@@ -25,9 +29,9 @@ export function configureStaffArea(user) {
     document.querySelectorAll("[data-admin-only]").forEach((element) => {
         element.hidden = true;
     });
-    if (receptionLink) {
-        receptionLink.hidden = !canAccessReception;
-    }
+    document.querySelectorAll("[data-capability]").forEach((element) => {
+        element.hidden = !hasCapability(user, element.dataset.capability);
+    });
 
     const visibleLinks = [...document.querySelectorAll(".sidebar-nav .sidebar-link")]
         .filter((link) => !link.hidden);

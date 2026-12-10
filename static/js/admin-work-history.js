@@ -1,5 +1,6 @@
 import { apiRequest, clearSession } from "./api.js";
 import { createCell, formatDate, statusTone } from "./admin-ui.js";
+import { configureStaffArea, hasCapability } from "./staff-area.js?v=20261210-0001";
 
 const completedStates = new Set(["Concluído", "Entregue"]);
 const historyRows = document.querySelector("#history-rows");
@@ -8,6 +9,7 @@ const stateFilter = document.querySelector("#history-state");
 const statusMessage = document.querySelector("#history-status");
 const refreshButton = document.querySelector("#refresh-history");
 let historyWorks = [];
+let currentUser = null;
 
 document.querySelector("#logout-button").addEventListener("click", () => {
     clearSession();
@@ -94,12 +96,14 @@ function renderHistory() {
         openLink.textContent = "Abrir trabalho";
         actionsCell.append(openLink);
 
-        const reopenButton = document.createElement("button");
-        reopenButton.className = "btn btn-gold btn-sm";
-        reopenButton.type = "button";
-        reopenButton.textContent = "Reparação / manutenção";
-        reopenButton.addEventListener("click", () => reopenWork(work, reopenButton));
-        actionsCell.append(reopenButton);
+        if (hasCapability(currentUser, "gerir_trabalhos")) {
+            const reopenButton = document.createElement("button");
+            reopenButton.className = "btn btn-gold btn-sm";
+            reopenButton.type = "button";
+            reopenButton.textContent = "Reparação / manutenção";
+            reopenButton.addEventListener("click", () => reopenWork(work, reopenButton));
+            actionsCell.append(reopenButton);
+        }
         row.append(actionsCell);
         historyRows.append(row);
     }
@@ -136,17 +140,16 @@ async function loadHistory() {
     statusMessage.textContent = "A carregar histórico…";
 
     try {
-        const [user, result] = await Promise.all([
-            apiRequest("/api/v1/auth/me/"),
-            apiRequest("/api/v1/trabalhos/realizados/"),
-        ]);
-        if (user.perfil !== "administrador") {
+        currentUser = await apiRequest("/api/v1/auth/me/");
+        if (!hasCapability(currentUser, "historico_equipa")) {
             clearSession();
             window.location.replace("/");
             return;
         }
 
-        document.querySelector("#sidebar-email").textContent = user.email;
+        configureStaffArea(currentUser);
+        const result = await apiRequest("/api/v1/trabalhos/realizados/");
+        document.querySelector("#sidebar-email").textContent = currentUser.email;
         historyWorks = result.filter((work) => completedStates.has(work.estado));
         populateStateFilter();
         renderHistory();

@@ -1,5 +1,6 @@
 import { apiRequest, clearSession } from "./api.js";
 import { createCell, formatDate, statusTone } from "./admin-ui.js";
+import { configureStaffArea, hasCapability } from "./staff-area.js?v=20261210-0001";
 
 const priorityList = document.querySelector("#priority-list");
 const flowRows = document.querySelector("#flow-rows");
@@ -108,22 +109,25 @@ function renderReception(orders) {
 
 async function loadDashboard() {
     try {
-        const [user, profile, works, orders] = await Promise.all([
-            apiRequest("/api/v1/auth/me/"),
-            apiRequest("/api/v1/admin/perfil/"),
-            apiRequest("/api/v1/trabalhos/"),
-            apiRequest("/api/v1/encomendas/rececao/"),
-        ]);
-
-        if (user.perfil !== "administrador") {
+        const user = await apiRequest("/api/v1/auth/me/");
+        if (!hasCapability(user, "criar_trabalhos")) {
             clearSession();
             window.location.replace("/");
             return;
         }
 
+        configureStaffArea(user);
+        const canAccessReception = hasCapability(user, "rececao_trabalhos");
+        const [works, orders] = await Promise.all([
+            apiRequest("/api/v1/trabalhos/"),
+            canAccessReception
+                ? apiRequest("/api/v1/encomendas/rececao/")
+                : Promise.resolve([]),
+        ]);
+
         document.querySelector("#sidebar-email").textContent = user.email;
-        document.querySelector("#sidebar-name").textContent = profile.nome || "Administrador";
-        const firstName = (profile.nome || "Catarina").trim().split(/\s+/)[0];
+        document.querySelector("#sidebar-name").textContent = user.nome || "Colaborador";
+        const firstName = (user.nome || "Colaborador").trim().split(/\s+/)[0];
         const hour = new Date().getHours();
         const greeting = hour < 12 ? "Bom dia" : hour < 20 ? "Boa tarde" : "Boa noite";
         document.querySelector("#dashboard-greeting").textContent = `${greeting}, ${firstName}.`;
@@ -134,7 +138,7 @@ async function loadDashboard() {
         const standby = works.filter((work) => work.estado === "Em Espera").length;
         const completed = works.filter((work) => completedStates.has(work.estado)).length;
 
-        setMetric("metric-pending", orders.length);
+        setMetric("metric-pending", canAccessReception ? orders.length : "—");
         setMetric("metric-production", production);
         setMetric("metric-standby", standby);
         setMetric("metric-completed", completed);
@@ -146,7 +150,14 @@ async function loadDashboard() {
             completed === 1 ? "1 trabalho concluído" : `${completed} trabalhos concluídos`;
 
         renderWorks(works);
-        renderReception(orders);
+        if (canAccessReception) {
+            renderReception(orders);
+        } else {
+            document.querySelector("#dashboard-subtitle").textContent =
+                "Resumo dos trabalhos disponíveis para as suas capacidades.";
+            document.querySelector("#metric-pending-caption").textContent =
+                "Acesso à receção não delegado";
+        }
         dashboardStatus.textContent = "";
     } catch (error) {
         dashboardStatus.textContent = error.message || "Não foi possível carregar os dados.";

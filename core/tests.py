@@ -102,6 +102,7 @@ class DashboardTests(TestCase):
         self.assertContains(response, "Execução")
         self.assertContains(response, 'id="work-tab-data"')
         self.assertContains(response, 'aria-controls="work-panel-data"')
+        self.assertContains(response, 'id="execution-complete-work-button"')
         self.assertContains(response, 'id="work-tab-items"')
         self.assertContains(response, 'id="work-panel-items"')
         self.assertContains(response, 'id="work-items-list"')
@@ -757,7 +758,7 @@ class WorkAccessApiTests(TransactionTestCase):
         )
         self.assertEqual(
             self.api.post("/api/v1/clientes/", {}, format="json").status_code,
-            405,
+            400,
         )
 
         self.api.force_authenticate(user=self.collaborator)
@@ -799,6 +800,157 @@ class WorkAccessApiTests(TransactionTestCase):
             self.api.post("/api/v1/colaboradores/", {}, format="json").status_code,
             403,
         )
+
+    def test_administrator_can_list_registered_administrators(self):
+        other_admin = self.create_user("other-admin@example.com")
+        Administrador.objects.create(utilizador=other_admin, nome="Outro Admin")
+        self.api.force_authenticate(user=self.admin)
+
+        response = self.api.get("/api/v1/admin/administradores/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.data,
+            [
+                {
+                    "id": self.admin.pk,
+                    "nome": "Admin",
+                    "email": "admin@example.com",
+                    "ativo": True,
+                },
+                {
+                    "id": other_admin.pk,
+                    "nome": "Outro Admin",
+                    "email": "other-admin@example.com",
+                    "ativo": True,
+                },
+            ],
+        )
+
+        self.api.force_authenticate(user=self.collaborator)
+        self.assertEqual(
+            self.api.get("/api/v1/admin/administradores/").status_code,
+            403,
+        )
+
+    def test_delegated_administration_permission_controls_permission_management(self):
+        self.api.force_authenticate(user=self.collaborator)
+        self.assertEqual(self.api.get("/api/v1/admin/administradores/").status_code, 403)
+
+        PermissaoColaborador.objects.create(
+            colaborador_id=self.collaborator.pk,
+            codigo=PermissaoColaborador.Codigo.GERIR_ADMINISTRADORES,
+            concedida_por=self.admin,
+        )
+        self.assertEqual(self.api.get("/api/v1/admin/administradores/").status_code, 200)
+        collaborators_response = self.api.get("/api/v1/colaboradores/")
+        self.assertEqual(collaborators_response.status_code, 200)
+        self.assertEqual(
+            set(collaborators_response.data[0]),
+            {"id", "nome", "email", "ativo", "permissoes"},
+        )
+        detail_response = self.api.get(
+            f"/api/v1/colaboradores/{self.collaborator.pk}/"
+        )
+        self.assertEqual(
+            set(detail_response.data),
+            {"id", "nome", "email", "ativo", "permissoes"},
+        )
+        self.assertEqual(
+            self.api.patch(
+                f"/api/v1/colaboradores/{self.collaborator.pk}/",
+                {"nome": "Alteração não permitida"},
+                format="json",
+            ).status_code,
+            403,
+        )
+
+        update_response = self.api.patch(
+            f"/api/v1/colaboradores/{self.collaborator.pk}/",
+            {"permissoes": [PermissaoColaborador.Codigo.GERIR_CLIENTES]},
+            format="json",
+        )
+        self.assertEqual(update_response.status_code, 200)
+        self.assertEqual(
+            set(update_response.data),
+            {"id", "nome", "email", "ativo", "permissoes"},
+        )
+        self.assertEqual(
+            update_response.data["permissoes"],
+            [PermissaoColaborador.Codigo.GERIR_CLIENTES],
+        )
+        self.assertEqual(self.api.get("/api/v1/clientes/").status_code, 200)
+        self.assertEqual(self.api.get("/api/v1/admin/administradores/").status_code, 403)
+        self.assertEqual(self.collaborator.colaborador.nome, "Técnico")
+
+    def test_manage_notifications_permission_controls_admin_messages(self):
+        self.api.force_authenticate(user=self.collaborator)
+        url = "/api/v1/admin/mensagens/"
+        self.assertEqual(self.api.get(url).status_code, 403)
+
+        PermissaoColaborador.objects.create(
+            colaborador_id=self.collaborator.pk,
+            codigo=PermissaoColaborador.Codigo.GERIR_NOTIFICACOES,
+            concedida_por=self.admin,
+        )
+
+        self.assertEqual(self.api.get(url).status_code, 200)
+
+    def test_create_work_capability_allows_reference_data_and_work_creation(self):
+        self.api.force_authenticate(user=self.collaborator)
+        PermissaoColaborador.objects.create(
+            colaborador_id=self.collaborator.pk,
+            codigo=PermissaoColaborador.Codigo.CRIAR_TRABALHOS,
+            concedida_por=self.admin,
+        )
+
+        clients_response = self.api.get("/api/v1/clientes/")
+        collaborators_response = self.api.get("/api/v1/colaboradores/")
+        self.assertEqual(clients_response.status_code, 200)
+        self.assertEqual(collaborators_response.status_code, 200)
+        self.assertEqual(set(clients_response.data[0]), {"id", "nome"})
+        self.assertEqual(set(collaborators_response.data[0]), {"id", "nome"})
+        self.assertEqual(self.api.get("/api/v1/tipos-trabalho/").status_code, 200)
+        self.assertEqual(
+            self.api.post("/api/v1/trabalhos/criar/", {}, format="json").status_code,
+            201,
+        )
+
+    def test_manage_clients_permission_supports_database_backed_client_crud(self):
+        self.api.force_authenticate(user=self.collaborator)
+        PermissaoColaborador.objects.create(
+            colaborador_id=self.collaborator.pk,
+            codigo=PermissaoColaborador.Codigo.GERIR_CLIENTES,
+            concedida_por=self.admin,
+        )
+        payload = {
+            "nome": "Clínica Delegada",
+            "nif": "987654321",
+            "email_contacto": "clinica-delegada@example.com",
+            "password": "secure-password-123",
+            "telefone": "912345678",
+            "morada": "Rua de Teste, 1",
+            "medicos_responsaveis": ["Dra. Teste"],
+        }
+
+        create_response = self.api.post(
+            "/api/v1/clientes/",
+            payload,
+            format="json",
+        )
+        self.assertEqual(create_response.status_code, 201)
+        client_id = create_response.data["id"]
+        self.assertTrue(Cliente.objects.get(pk=client_id).ativo)
+
+        detail_response = self.api.get(f"/api/v1/clientes/{client_id}/")
+        update_response = self.api.patch(
+            f"/api/v1/clientes/{client_id}/",
+            {"nome": "Clínica Atualizada"},
+            format="json",
+        )
+        self.assertEqual(detail_response.status_code, 200)
+        self.assertEqual(update_response.status_code, 200)
+        self.assertEqual(update_response.data["nome"], "Clínica Atualizada")
 
     def test_administrator_can_create_collaborator_and_accept_single_use_invitation(self):
         self.api.force_authenticate(user=self.admin)
@@ -1314,6 +1466,32 @@ class WorkAccessApiTests(TransactionTestCase):
             self.collaborator.pk,
         )
 
+    def test_manage_work_permission_can_create_and_assign_a_work_specific_stage(self):
+        PermissaoColaborador.objects.create(
+            colaborador_id=self.collaborator.pk,
+            codigo=PermissaoColaborador.Codigo.GERIR_TRABALHOS,
+            concedida_por=self.admin,
+        )
+        self.api.force_authenticate(user=self.collaborator)
+
+        response = self.api.post(
+            f"/api/v1/trabalhos/{self.client_work.pk}/execucao/etapa/",
+            {
+                "acao": "atribuir",
+                "etapa_nome": "Etapa delegada",
+                "colaborador_id": self.collaborator.pk,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        stage = EtapaTrabalho.objects.get(trabalho=self.client_work)
+        self.assertEqual(stage.nome, "Etapa delegada")
+        self.assertEqual(
+            RegistoEtapa.objects.get(etapa_trabalho=stage).colaborador_id,
+            self.collaborator.pk,
+        )
+
     def test_collaborator_cannot_create_a_work_specific_stage(self):
         self.api.force_authenticate(user=self.collaborator)
 
@@ -1414,6 +1592,79 @@ class WorkAccessApiTests(TransactionTestCase):
             ),
             ["encaminhado"],
         )
+
+    def test_completing_billing_stage_keeps_work_open_until_admin_finalizes(self):
+        billing_template = self.create_template_stage("Faturação", 1)
+        billing_stage = self.create_work_stage(
+            self.client_work,
+            billing_template,
+            "Faturação",
+            1,
+            state="em_progresso",
+        )
+        self.api.force_authenticate(user=self.admin)
+        stage_response = self.api.post(
+            f"/api/v1/trabalhos/{self.client_work.pk}/execucao/etapa/",
+            {"acao": "concluir", "etapa_id": billing_stage.pk},
+            format="json",
+        )
+        self.assertEqual(stage_response.status_code, 200)
+        self.client_work.refresh_from_db()
+        self.assertEqual(self.client_work.estado, "em_progresso")
+        self.assertIsNone(self.client_work.data_finalizacao)
+
+        response = self.api.post(
+            f"/api/v1/trabalhos/{self.client_work.pk}/concluir/",
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["estado"], "Concluído")
+        self.client_work.refresh_from_db()
+        self.assertEqual(self.client_work.estado, "concluido")
+        self.assertIsNotNone(self.client_work.data_finalizacao)
+        self.assertTrue(
+            Auditoria.objects.filter(
+                trabalho=self.client_work,
+                entidade="trabalho",
+                detalhes__acao="trabalho_concluido",
+            ).exists()
+        )
+
+    def test_work_cannot_be_finalized_before_billing_or_other_active_stages(self):
+        billing_template = self.create_template_stage("Faturação", 1)
+        other_template = self.create_template_stage("Acabamento", 2)
+        billing_stage = self.create_work_stage(
+            self.client_work,
+            billing_template,
+            "Faturação",
+            1,
+            state="pendente",
+        )
+        other_stage = self.create_work_stage(
+            self.client_work,
+            other_template,
+            "Acabamento",
+            2,
+            state="pendente",
+        )
+        self.api.force_authenticate(user=self.admin)
+        url = f"/api/v1/trabalhos/{self.client_work.pk}/concluir/"
+
+        response = self.api.post(url, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Faturação", response.data["detail"])
+
+        billing_stage.estado = "concluida"
+        billing_stage.save(update_fields=("estado",))
+        response = self.api.post(url, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("todas as etapas ativas", response.data["detail"])
+
+        other_stage.estado = "concluida"
+        other_stage.save(update_fields=("estado",))
+        response = self.api.post(url, format="json")
+        self.assertEqual(response.status_code, 200)
 
     def test_standby_and_reopen_keep_stage_open_without_responsible(self):
         template = self.create_template_stage("Polimento", 1)

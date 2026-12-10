@@ -1,5 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../route_names.dart';
+import '../services/admin_api.dart';
+import '../services/auth_api.dart';
+
 class CriarTrabalhoAdminPage extends StatefulWidget {
   const CriarTrabalhoAdminPage({super.key});
 
@@ -9,17 +13,55 @@ class CriarTrabalhoAdminPage extends StatefulWidget {
 
 class _CriarTrabalhoAdminPageState extends State<CriarTrabalhoAdminPage> {
   // Controladores e Estados
+  final AdminApi _api = AdminApi.instance;
   final TextEditingController _pacienteController = TextEditingController();
   final TextEditingController _materialController = TextEditingController();
   final TextEditingController _notasController = TextEditingController();
   final TextEditingController _dataController = TextEditingController();
 
-  String _medicoSelecionado = 'Dra. Inês Matos';
-  String _tipoTrabalhoSelecionado = 'Coroa Dissilicato';
+  int? _clienteSelecionado;
+  String? _tipoTrabalhoSelecionado;
   String _fluxo = 'Digital'; // 'Físico' ou 'Digital'
 
-  final List<String> _materiaisList = ['Dissilicato de lítio'];
+  final List<AdminReferencia> _clientes = [];
+  final List<AdminReferencia> _tiposTrabalho = [];
+  final List<String> _materiaisList = [];
   final List<int> _dentesSelecionados = [];
+  bool _aCarregarOpcoes = true;
+  bool _aSubmeter = false;
+  String? _erro;
+
+  @override
+  void initState() {
+    super.initState();
+    _carregarOpcoes();
+  }
+
+  Future<void> _carregarOpcoes() async {
+    try {
+      final values = await Future.wait([
+        _api.listarClientes(),
+        _api.listarTiposTrabalho(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _clientes
+          ..clear()
+          ..addAll(values[0]);
+        _tiposTrabalho
+          ..clear()
+          ..addAll(values[1]);
+        _clienteSelecionado = _clientes.isEmpty ? null : _clientes.first.id;
+        _tipoTrabalhoSelecionado = _tiposTrabalho.isEmpty
+            ? null
+            : _tiposTrabalho.first.nome;
+      });
+    } on AuthApiException catch (error) {
+      if (mounted) setState(() => _erro = error.message);
+    } finally {
+      if (mounted) setState(() => _aCarregarOpcoes = false);
+    }
+  }
 
   // Paleta de cores oficial
   static const Color bgDark = Color(0xFF0D0D0D);
@@ -54,6 +96,16 @@ class _CriarTrabalhoAdminPageState extends State<CriarTrabalhoAdminPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _buildSectionTitle(),
+                    if (_erro != null) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        _erro!,
+                        style: const TextStyle(
+                          color: Color(0xFFE57373),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 20),
                     _buildPacienteField(),
                     const SizedBox(height: 16),
@@ -156,26 +208,38 @@ class _CriarTrabalhoAdminPageState extends State<CriarTrabalhoAdminPage> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                _buildHeaderIcon(Icons.notifications_none_rounded, true),
+                _buildHeaderIcon(
+                  Icons.notifications_none_rounded,
+                  false,
+                  () =>
+                      Navigator.of(context)
+                          .pushNamed(AppRouteNames.adminNotificacoesPath),
+                ),
                 const SizedBox(width: 8),
-                _buildHeaderIcon(Icons.logout_rounded, false),
+                _buildHeaderIcon(Icons.logout_rounded, false, () {
+                  AuthApi.currentSession = null;
+                  Navigator.of(context).pushNamedAndRemoveUntil(
+                    AppRouteNames.loginPath,
+                    (route) => false,
+                  );
+                }),
               ],
             ),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
             child: Row(
-              children: const [
-                Icon(Icons.lock_outline, size: 13, color: textGrey),
-                SizedBox(width: 6),
-                Text(
+              children: [
+                const Icon(Icons.lock_outline, size: 13, color: textGrey),
+                const SizedBox(width: 6),
+                const Text(
                   'Sessão autorizada',
                   style: TextStyle(color: textGrey, fontSize: 11),
                 ),
-                Spacer(),
+                const Spacer(),
                 Text(
-                  'Catarina Domingos',
-                  style: TextStyle(
+                  AuthApi.currentSession?.user.name ?? 'Administrador',
+                  style: const TextStyle(
                     color: Colors.white,
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
@@ -189,33 +253,37 @@ class _CriarTrabalhoAdminPageState extends State<CriarTrabalhoAdminPage> {
     );
   }
 
-  Widget _buildHeaderIcon(IconData icon, bool hasBadge) {
-    return Container(
-      width: 36,
-      height: 36,
-      decoration: BoxDecoration(
-        color: cardDark,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: borderDark),
-      ),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Icon(icon, color: Colors.white70, size: 18),
-          if (hasBadge)
-            Positioned(
-              top: 8,
-              right: 9,
-              child: Container(
-                width: 7,
-                height: 7,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFE53935),
-                  shape: BoxShape.circle,
+  Widget _buildHeaderIcon(IconData icon, bool hasBadge, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: cardDark,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: borderDark),
+        ),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Icon(icon, color: Colors.white70, size: 18),
+            if (hasBadge)
+              Positioned(
+                top: 8,
+                right: 9,
+                child: Container(
+                  width: 7,
+                  height: 7,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFE53935),
+                    shape: BoxShape.circle,
+                  ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -320,7 +388,7 @@ class _CriarTrabalhoAdminPageState extends State<CriarTrabalhoAdminPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text(
-          'Médico responsável',
+          'Cliente *',
           style: TextStyle(
             color: Colors.white70,
             fontSize: 12,
@@ -336,18 +404,26 @@ class _CriarTrabalhoAdminPageState extends State<CriarTrabalhoAdminPage> {
             border: Border.all(color: borderDark),
           ),
           child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              value: _medicoSelecionado,
+            child: DropdownButton<int>(
+              value: _clienteSelecionado,
               dropdownColor: cardDark,
               icon: const Icon(Icons.keyboard_arrow_down, color: textGrey),
               style: const TextStyle(color: Colors.white, fontSize: 13),
-              items: [
-                'Dra. Inês Matos',
-                'Dr. Tomás Reis',
-                'Dra. Rita Alves',
-                'Dr. Carlos Silva',
-              ].map((m) => DropdownMenuItem(value: m, child: Text(m))).toList(),
-              onChanged: (val) => setState(() => _medicoSelecionado = val!),
+              hint: Text(
+                _aCarregarOpcoes
+                    ? 'A carregar clientes…'
+                    : 'Selecionar cliente',
+                style: const TextStyle(color: textGrey),
+              ),
+              items: _clientes
+                  .map(
+                    (cliente) => DropdownMenuItem(
+                      value: cliente.id,
+                      child: Text(cliente.nome),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (value) => setState(() => _clienteSelecionado = value),
             ),
           ),
         ),
@@ -381,14 +457,22 @@ class _CriarTrabalhoAdminPageState extends State<CriarTrabalhoAdminPage> {
               dropdownColor: cardDark,
               icon: const Icon(Icons.keyboard_arrow_down, color: textGrey),
               style: const TextStyle(color: Colors.white, fontSize: 13),
-              items: [
-                'Coroa Dissilicato',
-                'Prótese Acrílica',
-                'Prótese Esquelética',
-                'Provisório CAD/CAM',
-              ].map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
-              onChanged: (val) =>
-                  setState(() => _tipoTrabalhoSelecionado = val!),
+              hint: Text(
+                _aCarregarOpcoes
+                    ? 'A carregar tipos…'
+                    : 'Selecionar tipo de trabalho',
+                style: const TextStyle(color: textGrey),
+              ),
+              items: _tiposTrabalho
+                  .map(
+                    (tipo) => DropdownMenuItem(
+                      value: tipo.nome,
+                      child: Text(tipo.nome),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (value) =>
+                  setState(() => _tipoTrabalhoSelecionado = value),
             ),
           ),
         ),
@@ -473,7 +557,7 @@ class _CriarTrabalhoAdminPageState extends State<CriarTrabalhoAdminPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text(
-          'Materiais necessários *',
+          'Materiais necessários (opcional)',
           style: TextStyle(
             color: Colors.white70,
             fontSize: 12,
@@ -651,7 +735,7 @@ class _CriarTrabalhoAdminPageState extends State<CriarTrabalhoAdminPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text(
-          'Data de entrega prevista',
+          'Data da próxima consulta',
           style: TextStyle(
             color: Colors.white70,
             fontSize: 12,
@@ -806,7 +890,7 @@ class _CriarTrabalhoAdminPageState extends State<CriarTrabalhoAdminPage> {
       width: double.infinity,
       height: 48,
       child: ElevatedButton(
-        onPressed: _submeterTrabalho,
+        onPressed: _aSubmeter ? null : _submeterTrabalho,
         style: ElevatedButton.styleFrom(
           backgroundColor: goldPrimary,
           foregroundColor: Colors.black,
@@ -814,15 +898,24 @@ class _CriarTrabalhoAdminPageState extends State<CriarTrabalhoAdminPage> {
             borderRadius: BorderRadius.circular(12),
           ),
         ),
-        child: const Text(
-          'Submeter trabalho',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-        ),
+        child: _aSubmeter
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  color: Colors.black,
+                  strokeWidth: 2,
+                ),
+              )
+            : const Text(
+                'Submeter trabalho',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+              ),
       ),
     );
   }
 
-  void _submeterTrabalho() {
+  Future<void> _submeterTrabalho() async {
     if (_pacienteController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -831,21 +924,65 @@ class _CriarTrabalhoAdminPageState extends State<CriarTrabalhoAdminPage> {
       );
       return;
     }
-    if (_materiaisList.isEmpty) {
+    if (_clienteSelecionado == null || _tipoTrabalhoSelecionado == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Adiciona pelo menos um material antes de submeter.'),
-        ),
+        const SnackBar(content: Text('Seleciona um cliente e um tipo válido.')),
       );
       return;
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Formulário preenchido. O envio ainda não está ligado ao sistema.',
-        ),
-      ),
-    );
+    DateTime? dataConsulta;
+    if (_dataController.text.isNotEmpty) {
+      final values = _dataController.text.split('/');
+      if (values.length != 3) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('A data selecionada é inválida.')),
+        );
+        return;
+      }
+      dataConsulta = DateTime(
+        int.parse(values[2]),
+        int.parse(values[1]),
+        int.parse(values[0]),
+      );
+    }
+
+    setState(() {
+      _aSubmeter = true;
+      _erro = null;
+    });
+    final materiais = [..._materiaisList];
+    final materialEscrito = _materialController.text.trim();
+    if (materialEscrito.isNotEmpty &&
+        !materiais.any(
+          (material) => material.toLowerCase() == materialEscrito.toLowerCase(),
+        )) {
+      materiais.add(materialEscrito);
+    }
+    try {
+      await _api.criarTrabalho(
+        clienteId: _clienteSelecionado!,
+        pacienteNome: _pacienteController.text.trim(),
+        idade: null,
+        sexo: 'outro',
+        tipoTrabalho: _tipoTrabalhoSelecionado!,
+        natureza: _fluxo,
+        materiais: materiais,
+        dentes: List.of(_dentesSelecionados),
+        dataConsulta: dataConsulta,
+        notas: _notasController.text.trim().isEmpty
+            ? null
+            : _notasController.text.trim(),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Trabalho criado com sucesso.')),
+      );
+      Navigator.of(context).pop(true);
+    } on AuthApiException catch (error) {
+      if (mounted) setState(() => _erro = error.message);
+    } finally {
+      if (mounted) setState(() => _aSubmeter = false);
+    }
   }
 }

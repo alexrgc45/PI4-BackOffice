@@ -1,4 +1,5 @@
 import { apiRequest, clearSession } from "./api.js";
+import { configureStaffArea, hasCapability } from "./staff-area.js?v=20261210-0001";
 
 const clientRows = document.querySelector("#client-rows");
 const searchInput = document.querySelector("#client-search");
@@ -422,11 +423,12 @@ async function loadClients() {
             apiRequest("/api/v1/clientes/"),
             apiRequest("/api/v1/trabalhos/"),
         ]);
-        if (user.perfil !== "administrador") {
+        if (!hasCapability(user, "gerir_clientes")) {
             clearSession();
             window.location.replace("/");
             return;
         }
+        configureStaffArea(user);
         if (!Array.isArray(clientResult) || !Array.isArray(workResult)) {
             throw new Error("A resposta do servidor não contém listas válidas de clientes e trabalhos.");
         }
