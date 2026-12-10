@@ -1,4 +1,5 @@
 import { apiRequest, clearSession } from "./api.js";
+import { configureStaffArea, hasCapability } from "./staff-area.js?v=20261210-0001";
 
 const svgNamespace = "http://www.w3.org/2000/svg";
 const workTypeList = document.querySelector("#work-type-list");
@@ -263,12 +264,13 @@ async function loadConfiguration() {
             requestWithTimeout("/api/v1/auth/me/"),
             requestWithTimeout("/api/v1/tipos-trabalho/"),
         ]);
-        if (user.perfil !== "administrador") {
+        if (!hasCapability(user, "configurar_etapas")) {
             clearSession();
             window.location.replace("/");
             return;
         }
 
+        configureStaffArea(user);
         document.querySelector("#sidebar-email").textContent = user.email;
         workTypes = result;
         if (workTypes.length === 0) {

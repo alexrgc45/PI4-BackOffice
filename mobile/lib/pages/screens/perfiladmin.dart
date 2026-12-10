@@ -1,5 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../route_names.dart';
+import '../services/admin_api.dart';
+import '../services/auth_api.dart';
+
 class PerfilAdminPage extends StatefulWidget {
   const PerfilAdminPage({super.key});
 
@@ -9,6 +13,88 @@ class PerfilAdminPage extends StatefulWidget {
 
 class _PerfilAdminPageState extends State<PerfilAdminPage> {
   int _selectedIndex = 3; // "Perfil" está selecionado
+  final AdminApi _api = AdminApi.instance;
+  AdminPerfil? _perfil;
+  bool _aCarregar = true;
+  String? _erro;
+
+  @override
+  void initState() {
+    super.initState();
+    _carregarPerfil();
+  }
+
+  Future<void> _carregarPerfil() async {
+    try {
+      final perfil = await _api.obterPerfil();
+      if (mounted) setState(() => _perfil = perfil);
+    } on AuthApiException catch (error) {
+      if (mounted) setState(() => _erro = error.message);
+    } finally {
+      if (mounted) setState(() => _aCarregar = false);
+    }
+  }
+
+  Future<void> _editarPerfil() async {
+    final nome = TextEditingController(text: _perfil?.nome ?? '');
+    final email = TextEditingController(text: _perfil?.email ?? '');
+    final valores = await showDialog<(String, String)>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: cardDark,
+        title: const Text(
+          'Editar perfil',
+          style: TextStyle(color: Colors.white),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nome,
+              decoration: const InputDecoration(labelText: 'Nome'),
+            ),
+            TextField(
+              controller: email,
+              decoration: const InputDecoration(labelText: 'Email'),
+              keyboardType: TextInputType.emailAddress,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(context, (nome.text.trim(), email.text.trim())),
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+    if (valores == null) {
+      nome.dispose();
+      email.dispose();
+      return;
+    }
+    try {
+      final updated = await _api.atualizarPerfil(
+        nome: valores.$1,
+        email: valores.$2,
+      );
+      if (mounted) setState(() => _perfil = updated);
+    } on AuthApiException catch (error) {
+      if (mounted) {
+        setState(() => _erro = error.message);
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      nome.dispose();
+      email.dispose();
+    }
+  }
 
   // Paleta de cores oficial do projeto
   static const Color bgDark = Color(0xFF0D0D0D);
@@ -125,14 +211,22 @@ class _PerfilAdminPageState extends State<PerfilAdminPage> {
                 const SizedBox(width: 8),
                 _buildHeaderIconButton(
                   icon: Icons.notifications_none_rounded,
-                  hasBadge: true,
-                  onTap: () {},
+                  hasBadge: false,
+                  onTap: () =>
+                      Navigator.of(context)
+                          .pushNamed(AppRouteNames.adminNotificacoesPath),
                 ),
                 const SizedBox(width: 8),
                 _buildHeaderIconButton(
                   icon: Icons.logout_rounded,
                   hasBadge: false,
-                  onTap: () {},
+                  onTap: () {
+                    AuthApi.currentSession = null;
+                    Navigator.of(context).pushNamedAndRemoveUntil(
+                      AppRouteNames.loginPath,
+                      (route) => false,
+                    );
+                  },
                 ),
               ],
             ),
@@ -140,17 +234,19 @@ class _PerfilAdminPageState extends State<PerfilAdminPage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
             child: Row(
-              children: const [
-                Icon(Icons.lock_outline, size: 13, color: textGrey),
-                SizedBox(width: 6),
-                Text(
+              children: [
+                const Icon(Icons.lock_outline, size: 13, color: textGrey),
+                const SizedBox(width: 6),
+                const Text(
                   'Sessão autorizada',
                   style: TextStyle(color: textGrey, fontSize: 11),
                 ),
-                Spacer(),
+                const Spacer(),
                 Text(
-                  'Catarina Domingos',
-                  style: TextStyle(
+                  _perfil?.nome ??
+                      AuthApi.currentSession?.user.name ??
+                      'Administrador',
+                  style: const TextStyle(
                     color: Colors.white,
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
@@ -223,10 +319,15 @@ class _PerfilAdminPageState extends State<PerfilAdminPage> {
               border: Border.all(color: goldPrimary, width: 1.5),
               color: goldPrimary.withValues(alpha: 0.1),
             ),
-            child: const Center(
+            child: Center(
               child: Text(
-                'CD',
-                style: TextStyle(
+                (_perfil?.nome ?? 'A')
+                    .split(RegExp(r'\s+'))
+                    .take(2)
+                    .map((parte) => parte.isEmpty ? '' : parte[0])
+                    .join()
+                    .toUpperCase(),
+                style: const TextStyle(
                   color: goldPrimary,
                   fontSize: 22,
                   fontWeight: FontWeight.bold,
@@ -253,27 +354,27 @@ class _PerfilAdminPageState extends State<PerfilAdminPage> {
             ),
           ),
           const SizedBox(height: 10),
-          const Text(
-            'Catarina Domingos',
-            style: TextStyle(
+          Text(
+            _aCarregar
+                ? 'A carregar perfil…'
+                : _perfil?.nome ?? 'Administrador',
+            style: const TextStyle(
               color: Colors.white,
               fontSize: 20,
               fontWeight: FontWeight.bold,
             ),
           ),
           const SizedBox(height: 2),
-          const Text(
-            'Laboratório Catarina Domingos',
-            style: TextStyle(color: textGrey, fontSize: 12),
+          Text(
+            _perfil?.email ?? '',
+            style: const TextStyle(color: textGrey, fontSize: 12),
           ),
           const SizedBox(height: 20),
           SizedBox(
             width: double.infinity,
             height: 44,
             child: OutlinedButton(
-              onPressed: () {
-                // TODO: Ação de editar perfil
-              },
+              onPressed: _editarPerfil,
               style: OutlinedButton.styleFrom(
                 side: const BorderSide(color: borderDark),
                 backgroundColor: bgDark,
@@ -323,13 +424,14 @@ class _PerfilAdminPageState extends State<PerfilAdminPage> {
             style: TextStyle(color: textGrey, fontSize: 11),
           ),
           const SizedBox(height: 16),
-          _buildInfoFieldBox('Nome completo', 'Catarina Domingos'),
+          if (_erro != null)
+            Text(
+              _erro!,
+              style: const TextStyle(color: Color(0xFFE57373), fontSize: 12),
+            ),
+          _buildInfoFieldBox('Nome completo', _perfil?.nome ?? '—'),
           const SizedBox(height: 12),
-          _buildInfoFieldBox('Email profissional', 'admin@catarinadomingos.pt'),
-          const SizedBox(height: 12),
-          _buildInfoFieldBox('Contacto telefónico', '+351 232 000 184'),
-          const SizedBox(height: 12),
-          _buildInfoFieldBox('Identificador de utilizador', 'ADM-001'),
+          _buildInfoFieldBox('Email profissional', _perfil?.email ?? '—'),
         ],
       ),
     );
@@ -465,10 +567,10 @@ class _PerfilAdminPageState extends State<PerfilAdminPage> {
         mainAxisAlignment: MainAxisAlignment.spaceAround,
         children: [
           _buildNavItem(0, Icons.grid_view_rounded, 'Resumo', () {
-            // TODO: Navegar para Home
+            Navigator.of(context).pushReplacementNamed(AppRouteNames.adminPath);
           }),
           _buildNavItem(1, Icons.assignment_outlined, 'Trabalhos', () {
-            // TODO: Navegar para Trabalhos
+            Navigator.of(context).pushNamed(AppRouteNames.adminTrabalhosPath);
           }),
           _buildCreateNavItem(),
           _buildNavItem(3, Icons.person_outline_rounded, 'Perfil', () {
@@ -519,7 +621,7 @@ class _PerfilAdminPageState extends State<PerfilAdminPage> {
   Widget _buildCreateNavItem() {
     return GestureDetector(
       onTap: () {
-        // TODO: Ação de criar
+        Navigator.of(context).pushNamed(AppRouteNames.adminCriarTrabalhoPath);
       },
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,

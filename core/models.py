@@ -65,6 +65,8 @@ class MedicoResponsavel(models.Model):
 class Colaborador(models.Model):
     utilizador = models.OneToOneField('Utilizador', models.DO_NOTHING, primary_key=True)
     nome = models.CharField(max_length=255)
+    telefone = models.CharField(max_length=50, blank=True, null=True)
+    funcao_especialidade = models.CharField(max_length=150, blank=True, null=True)
     ativo = models.BooleanField()
 
     class Meta:
@@ -357,6 +359,15 @@ class TrabalhoDetalheView(models.Model):
 
 class PermissaoColaborador(models.Model):
     class Codigo(models.TextChoices):
+        CRIAR_TRABALHOS = "criar_trabalhos", "Visão geral e criação de trabalhos"
+        GERIR_TRABALHOS = "gerir_trabalhos", "Gerir trabalhos de todos os clientes"
+        HISTORICO_EQUIPA = "historico_equipa", "Consultar histórico de toda a equipa"
+        GERIR_CLIENTES = "gerir_clientes", "Gerir clientes"
+        GERIR_COLABORADORES = "gerir_colaboradores", "Gerir colaboradores"
+        ACEITAR_UTILIZADORES = "aceitar_utilizadores", "Aceitar novos utilizadores"
+        GERIR_NOTIFICACOES = "gerir_notificacoes", "Gerir notificações administrativas"
+        GERIR_ADMINISTRADORES = "gerir_administradores", "Gerir administradores e permissões"
+        CONFIGURAR_ETAPAS = "configurar_etapas", "Configurar etapas de produção"
         RECECAO_TRABALHOS = "rececao_trabalhos", "Receção de trabalhos"
 
     colaborador = models.ForeignKey(

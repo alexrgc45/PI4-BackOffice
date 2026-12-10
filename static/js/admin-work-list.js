@@ -1,6 +1,6 @@
 import { apiRequest, clearSession } from "./api.js";
 import { createCell, formatDate, statusTone } from "./admin-ui.js";
-import { configureStaffArea } from "./staff-area.js";
+import { configureStaffArea } from "./staff-area.js?v=20261210-0001";
 
 const workRows = document.querySelector("#work-rows");
 const searchInput = document.querySelector("#work-search");
@@ -125,7 +125,6 @@ async function loadWorks() {
                 "Consulte e acompanhe os trabalhos disponíveis para a sua equipa.";
             document.querySelector("#work-list-heading").textContent =
                 "Trabalhos disponíveis";
-            document.querySelector(".work-page-actions [data-admin-only]").hidden = true;
         }
         document.querySelector("#sidebar-email").textContent = user.email;
         works = result;

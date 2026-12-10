@@ -1,5 +1,5 @@
 from django.contrib.auth.hashers import check_password, make_password
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import Max
 from django.utils import timezone
 from rest_framework import serializers
@@ -163,6 +163,17 @@ class AdminProfileSerializer(serializers.Serializer):
         return instance
 
 
+class AdminAccessSerializer(serializers.ModelSerializer):
+    id = serializers.IntegerField(source="utilizador_id", read_only=True)
+    email = serializers.EmailField(source="utilizador.email", read_only=True)
+    ativo = serializers.BooleanField(source="utilizador.ativo", read_only=True)
+
+    class Meta:
+        model = Administrador
+        fields = ("id", "nome", "email", "ativo")
+        read_only_fields = fields
+
+
 class AdminPasswordChangeSerializer(serializers.Serializer):
     current_password = serializers.CharField(
         write_only=True,
@@ -199,6 +210,20 @@ class AdminPasswordChangeSerializer(serializers.Serializer):
                 {"detail": "A nova palavra-passe deve ser diferente da atual."}
             )
         return attrs
+
+
+class WorkReferenceClientSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Cliente
+        fields = ("id", "nome")
+
+
+class WorkReferenceCollaboratorSerializer(serializers.ModelSerializer):
+    id = serializers.IntegerField(source="pk", read_only=True)
+
+    class Meta:
+        model = Colaborador
+        fields = ("id", "nome")
 
 
 class ClienteSerializer(serializers.ModelSerializer):
@@ -375,6 +400,7 @@ class AdminClienteCreateSerializer(serializers.ModelSerializer):
         )
         validated_data["utilizador"] = user
         validated_data["tem_conta"] = True
+        validated_data.setdefault("ativo", True)
         client = super().create(validated_data)
         MedicoResponsavel.objects.bulk_create(
             [
@@ -432,15 +458,70 @@ class ColaboradorSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Colaborador
-        fields = ("id", "nome", "email", "ativo", "permissoes")
+        fields = (
+            "id",
+            "nome",
+            "email",
+            "telefone",
+            "funcao_especialidade",
+            "ativo",
+            "permissoes",
+        )
         read_only_fields = fields
 
     def get_permissoes(self, collaborator):
         return [permission.codigo for permission in collaborator.permissoes.all()]
 
 
+class CollaboratorPermissionCodesField(serializers.ListField):
+    def __init__(self, **kwargs):
+        super().__init__(
+            child=serializers.ChoiceField(choices=PermissaoColaborador.Codigo.choices),
+            **kwargs,
+        )
+
+    def get_attribute(self, instance):
+        return [
+            permission.codigo
+            for permission in instance.permissoes.all()
+        ]
+
+
+class AdminPermissionCollaboratorSerializer(serializers.ModelSerializer):
+    id = serializers.IntegerField(source="pk", read_only=True)
+    email = serializers.EmailField(source="utilizador.email", read_only=True)
+    permissoes = CollaboratorPermissionCodesField(read_only=True)
+
+    class Meta:
+        model = Colaborador
+        fields = ("id", "nome", "email", "ativo", "permissoes")
+        read_only_fields = fields
+
+
+class AdminColaboradorCreateSerializer(serializers.Serializer):
+    nome = serializers.CharField(max_length=255)
+    email = serializers.EmailField(max_length=255)
+    telefone = serializers.CharField(max_length=50)
+    funcao_especialidade = serializers.CharField(max_length=150)
+    ativo = serializers.BooleanField(default=True)
+    permissoes = CollaboratorPermissionCodesField(
+        required=False,
+        default=list,
+    )
+
+    def validate_email(self, value):
+        value = value.strip().lower()
+        if Utilizador.objects.filter(email__iexact=value).exists():
+            raise serializers.ValidationError(
+                "Este e-mail já está associado a outra conta."
+            )
+        return value
+
+
 class AdminColaboradorUpdateSerializer(serializers.ModelSerializer):
+    id = serializers.IntegerField(source="pk", read_only=True)
     email = serializers.EmailField(source="utilizador.email", max_length=255)
+    permissoes = CollaboratorPermissionCodesField(required=False)
     password = serializers.CharField(
         write_only=True,
         trim_whitespace=False,
@@ -452,7 +533,25 @@ class AdminColaboradorUpdateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Colaborador
-        fields = ("nome", "email", "password")
+        fields = (
+            "id",
+            "nome",
+            "email",
+            "telefone",
+            "funcao_especialidade",
+            "ativo",
+            "permissoes",
+            "password",
+        )
+        extra_kwargs = {
+            "telefone": {"required": False, "allow_blank": True, "allow_null": True},
+            "funcao_especialidade": {
+                "required": False,
+                "allow_blank": True,
+                "allow_null": True,
+            },
+            "ativo": {"required": False},
+        }
 
     def validate_email(self, value):
         value = value.strip().lower()
@@ -465,9 +564,19 @@ class AdminColaboradorUpdateSerializer(serializers.ModelSerializer):
             )
         return value
 
+    def to_representation(self, instance):
+        representation = super().to_representation(instance)
+        if self.context.get("permission_only"):
+            return {
+                field: representation[field]
+                for field in ("id", "nome", "email", "ativo", "permissoes")
+            }
+        return representation
+
     @transaction.atomic
     def update(self, instance, validated_data):
         user_data = validated_data.pop("utilizador", {})
+        permission_codes = validated_data.pop("permissoes", None)
         email = user_data.get("email")
         password = validated_data.pop("password", "")
         collaborator = super().update(instance, validated_data)
@@ -480,12 +589,79 @@ class AdminColaboradorUpdateSerializer(serializers.ModelSerializer):
         if password:
             user.password_hash = make_password(password)
             user_fields.append("password_hash")
+        if user.ativo != collaborator.ativo:
+            user.ativo = collaborator.ativo
+            user_fields.append("ativo")
         if user_fields:
             user.atualizado_em = timezone.now()
             user_fields.append("atualizado_em")
             user.save(update_fields=user_fields)
 
+        if permission_codes is not None:
+            self._sync_permissions(collaborator, permission_codes)
+            if hasattr(collaborator, "_prefetched_objects_cache"):
+                collaborator._prefetched_objects_cache.pop("permissoes", None)
+
         return collaborator
+
+    def _sync_permissions(self, collaborator, permission_codes):
+        current_codes = set(
+            collaborator.permissoes.values_list("codigo", flat=True)
+        )
+        requested_codes = set(permission_codes)
+        request = self.context.get("request")
+
+        for code in current_codes - requested_codes:
+            if connection.vendor == "postgresql":
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT core_revogar_permissao_colaborador(%s, %s)",
+                        [collaborator.pk, code],
+                    )
+                    revoked = cursor.fetchone()[0]
+                if not revoked:
+                    raise serializers.ValidationError(
+                        {"permissoes": "Não foi possível revogar a permissão."}
+                    )
+            else:
+                collaborator.permissoes.filter(codigo=code).delete()
+
+        for code in requested_codes - current_codes:
+            if connection.vendor == "postgresql":
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT core_conceder_permissao_colaborador(%s, %s, %s)",
+                        [collaborator.pk, code, request.user.pk],
+                    )
+                    cursor.fetchone()
+            else:
+                PermissaoColaborador.objects.create(
+                    colaborador=collaborator,
+                    codigo=code,
+                    concedida_por=request.user,
+                )
+
+
+class CollaboratorInvitationAcceptSerializer(serializers.Serializer):
+    token = serializers.CharField(max_length=128)
+    password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        min_length=8,
+        max_length=128,
+    )
+    confirm_password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        max_length=128,
+    )
+
+    def validate(self, attrs):
+        if attrs["password"] != attrs["confirm_password"]:
+            raise serializers.ValidationError(
+                {"confirm_password": "A confirmação da password não coincide."}
+            )
+        return attrs
 
 
 class UtilizadorPendenteSerializer(serializers.ModelSerializer):

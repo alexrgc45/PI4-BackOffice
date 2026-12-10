@@ -4,7 +4,16 @@ from core.models import Administrador, Cliente, Colaborador, PermissaoColaborado
 ADMINISTRATOR = "administrador"
 COLLABORATOR = "colaborador"
 CLIENT = "cliente"
-RECECAO_TRABALHOS = "rececao_trabalhos"
+CRIAR_TRABALHOS = PermissaoColaborador.Codigo.CRIAR_TRABALHOS
+GERIR_TRABALHOS = PermissaoColaborador.Codigo.GERIR_TRABALHOS
+HISTORICO_EQUIPA = PermissaoColaborador.Codigo.HISTORICO_EQUIPA
+GERIR_CLIENTES = PermissaoColaborador.Codigo.GERIR_CLIENTES
+GERIR_COLABORADORES = PermissaoColaborador.Codigo.GERIR_COLABORADORES
+ACEITAR_UTILIZADORES = PermissaoColaborador.Codigo.ACEITAR_UTILIZADORES
+GERIR_NOTIFICACOES = PermissaoColaborador.Codigo.GERIR_NOTIFICACOES
+GERIR_ADMINISTRADORES = PermissaoColaborador.Codigo.GERIR_ADMINISTRADORES
+CONFIGURAR_ETAPAS = PermissaoColaborador.Codigo.CONFIGURAR_ETAPAS
+RECECAO_TRABALHOS = PermissaoColaborador.Codigo.RECECAO_TRABALHOS
 
 
 def get_user_role(user):

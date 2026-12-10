@@ -64,10 +64,19 @@ class HasDelegatedPermission(BasePermission):
     message = "Não tens permissão para aceder a esta área."
 
     def has_permission(self, request, view):
-        permission_code = getattr(view, "permission_code", None)
+        permission_codes_by_method = getattr(view, "permission_codes_by_method", {})
+        permission_codes = permission_codes_by_method.get(request.method)
+        if permission_codes is None:
+            permission_codes = getattr(view, "permission_codes", None)
+        if permission_codes is None:
+            permission_code = getattr(view, "permission_code", None)
+            permission_codes = (permission_code,) if permission_code else ()
+
         return bool(
-            permission_code
-            and request.user
+            request.user
             and request.user.is_authenticated
-            and user_has_permission(request.user, permission_code)
+            and any(
+                user_has_permission(request.user, permission_code)
+                for permission_code in permission_codes
+            )
         )

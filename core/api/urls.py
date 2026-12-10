@@ -4,8 +4,12 @@ from rest_framework_simplejwt.views import TokenRefreshView
 
 from .views import (
     AdminPasswordChangeView,
+    AdminAccessListView,
     AdminProfileView,
+    ClienteDetailView,
     ClienteListView,
+    ColaboradorDetailView,
+    CollaboratorInvitationView,
     ColaboradorListView,
     CurrentUserView,
     EncomendaRececaoListView,
@@ -26,6 +30,7 @@ from .views import (
     TokenObtainView,
     TipoTrabalhoListView,
     TrabalhoCreateView,
+    TrabalhoConcluirView,
     TrabalhoConteudoClienteView,
     TrabalhoConteudoVisibilidadeView,
     TrabalhoExecucaoEtapaView,
@@ -53,6 +58,11 @@ urlpatterns = [
         "trabalhos/<int:pk>/reabrir/",
         TrabalhoReabrirView.as_view(),
         name="trabalho-reabrir",
+    ),
+    path(
+        "trabalhos/<int:pk>/concluir/",
+        TrabalhoConcluirView.as_view(),
+        name="trabalho-concluir",
     ),
     path(
         "trabalhos/<int:pk>/execucao/",
@@ -109,12 +119,32 @@ urlpatterns = [
     ),
     path("admin/perfil/", AdminProfileView.as_view(), name="admin-profile"),
     path(
+        "admin/administradores/",
+        AdminAccessListView.as_view(),
+        name="admin-administradores",
+    ),
+    path(
         "admin/perfil/alterar-palavra-passe/",
         AdminPasswordChangeView.as_view(),
         name="admin-password-change",
     ),
     path("clientes/", ClienteListView.as_view(), name="cliente-list"),
+    path(
+        "clientes/<int:pk>/",
+        ClienteDetailView.as_view(),
+        name="cliente-detail",
+    ),
+    path(
+        "colaboradores/<int:pk>/",
+        ColaboradorDetailView.as_view(),
+        name="colaborador-detail",
+    ),
     path("colaboradores/", ColaboradorListView.as_view(), name="colaborador-list"),
+    path(
+        "convites/colaborador/",
+        CollaboratorInvitationView.as_view(),
+        name="convite-colaborador",
+    ),
     path(
         "utilizadores/pendentes/",
         UtilizadorPendenteListView.as_view(),

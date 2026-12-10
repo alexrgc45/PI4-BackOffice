@@ -1,5 +1,6 @@
 import { apiRequest, clearSession } from "./api.js";
 import { createCell } from "./admin-ui.js";
+import { configureStaffArea, hasCapability } from "./staff-area.js?v=20261210-0001";
 
 const pendingUserRows = document.querySelector("#pending-user-rows");
 const searchInput = document.querySelector("#pending-user-search");
@@ -100,12 +101,13 @@ async function loadPendingUsers(successMessage = "") {
             apiRequest("/api/v1/auth/me/"),
             apiRequest("/api/v1/utilizadores/pendentes/"),
         ]);
-        if (user.perfil !== "administrador") {
+        if (!hasCapability(user, "aceitar_utilizadores")) {
             clearSession();
             window.location.replace("/");
             return;
         }
 
+        configureStaffArea(user);
         document.querySelector("#sidebar-email").textContent = user.email;
         pendingUsers = result;
         renderPendingUsers();

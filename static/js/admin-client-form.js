@@ -1,4 +1,5 @@
 import { apiRequest, clearSession } from "./api.js?v=2";
+import { configureStaffArea, hasCapability } from "./staff-area.js?v=20261210-0001";
 
 const form = document.querySelector("#client-create-form");
 const clientId = form.dataset.clientId;
@@ -185,12 +186,13 @@ form.addEventListener("submit", async (event) => {
 async function loadCurrentUser() {
     try {
         const user = await apiRequest("/api/v1/auth/me/");
-        if (user.perfil !== "administrador") {
+        if (!hasCapability(user, "gerir_clientes")) {
             clearSession();
             window.location.replace("/");
             return;
         }
 
+        configureStaffArea(user);
         document.querySelector("#sidebar-email").textContent = user.email;
         if (isEditing) {
             setStatus("A carregar dados do cliente…");

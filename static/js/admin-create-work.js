@@ -1,4 +1,5 @@
 import { apiRequest, clearSession } from "./api.js";
+import { configureStaffArea, hasCapability } from "./staff-area.js?v=20261210-0001";
 
 const form = document.querySelector("#create-work-form");
 const clientSelect = document.querySelector("#client-select");
@@ -169,12 +170,13 @@ async function loadOptions() {
             apiRequest("/api/v1/colaboradores/"),
             apiRequest("/api/v1/tipos-trabalho/"),
         ]);
-        if (user.perfil !== "administrador") {
+        if (!hasCapability(user, "criar_trabalhos")) {
             clearSession();
             window.location.replace("/");
             return;
         }
 
+        configureStaffArea(user);
         document.querySelector("#sidebar-email").textContent = user.email;
         clientSelect.replaceChildren();
         clientSelect.append(new Option("Selecionar cliente", ""));

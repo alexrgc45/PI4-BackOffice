@@ -1,7 +1,9 @@
+import hashlib
 from datetime import datetime, timedelta, timezone as datetime_timezone
 from io import StringIO
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlparse
 
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -72,9 +74,8 @@ class DashboardTests(TestCase):
         )
         self.assertContains(client_response, 'id="client-order-type-tabs"')
         self.assertContains(client_response, 'id="client-order-odontogram"')
-        self.assertEqual(messages_response.status_code, 200)
-        self.assertContains(messages_response, "Conversas")
-        self.assertContains(messages_response, "/static/js/admin-messages.js")
+        self.assertContains(client_response, "Mensagens")
+        self.assertEqual(messages_response.status_code, 404)
 
     def test_dashboard_loads(self):
         response = self.client.get("/dashboard/")
@@ -82,9 +83,8 @@ class DashboardTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Visão geral")
         self.assertContains(response, "/static/js/admin-dashboard.js")
-        self.assertContains(response, 'data-flow-view="list" aria-pressed="true"')
-        self.assertContains(response, 'data-flow-view="kanban" aria-pressed="false"')
-        self.assertContains(response, 'id="flow-kanban-view"')
+        self.assertContains(response, 'href="/notificacoes/"')
+        self.assertNotContains(response, 'href="/mensagens/"')
 
     def test_admin_work_list_loads(self):
         response = self.client.get("/trabalhos/")
@@ -102,6 +102,7 @@ class DashboardTests(TestCase):
         self.assertContains(response, "Execução")
         self.assertContains(response, 'id="work-tab-data"')
         self.assertContains(response, 'aria-controls="work-panel-data"')
+        self.assertContains(response, 'id="execution-complete-work-button"')
         self.assertContains(response, 'id="work-tab-items"')
         self.assertContains(response, 'id="work-panel-items"')
         self.assertContains(response, 'id="work-items-list"')
@@ -159,7 +160,19 @@ class DashboardTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Colaboradores")
         self.assertContains(response, "/static/js/admin-collaborator-list.js")
+        self.assertContains(response, 'id="new-collaborator-button"')
+        self.assertContains(response, 'id="collaborator-edit-modal"')
+        self.assertContains(response, 'id="collaborator-create-modal"')
+        self.assertContains(response, "Telemóvel *")
+        self.assertContains(response, "Guardar colaborador")
         self.assertContains(response, 'href="/permissoes/"')
+
+    def test_collaborator_invitation_page_loads(self):
+        response = self.client.get("/convite/colaborador/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Definir palavra-passe")
+        self.assertContains(response, "/static/js/collaborator-invitation.js")
 
     def test_admin_pending_user_page_loads(self):
         response = self.client.get("/aceitar-utilizadores/")
@@ -745,7 +758,7 @@ class WorkAccessApiTests(TransactionTestCase):
         )
         self.assertEqual(
             self.api.post("/api/v1/clientes/", {}, format="json").status_code,
-            405,
+            400,
         )
 
         self.api.force_authenticate(user=self.collaborator)
@@ -775,7 +788,7 @@ class WorkAccessApiTests(TransactionTestCase):
         )
         self.assertEqual(
             self.api.post("/api/v1/colaboradores/", {}, format="json").status_code,
-            405,
+            400,
         )
 
         self.api.force_authenticate(user=self.collaborator)
@@ -783,6 +796,348 @@ class WorkAccessApiTests(TransactionTestCase):
 
         self.api.force_authenticate(user=self.client_one.utilizador)
         self.assertEqual(self.api.get("/api/v1/colaboradores/").status_code, 403)
+        self.assertEqual(
+            self.api.post("/api/v1/colaboradores/", {}, format="json").status_code,
+            403,
+        )
+
+    def test_administrator_can_list_registered_administrators(self):
+        other_admin = self.create_user("other-admin@example.com")
+        Administrador.objects.create(utilizador=other_admin, nome="Outro Admin")
+        self.api.force_authenticate(user=self.admin)
+
+        response = self.api.get("/api/v1/admin/administradores/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.data,
+            [
+                {
+                    "id": self.admin.pk,
+                    "nome": "Admin",
+                    "email": "admin@example.com",
+                    "ativo": True,
+                },
+                {
+                    "id": other_admin.pk,
+                    "nome": "Outro Admin",
+                    "email": "other-admin@example.com",
+                    "ativo": True,
+                },
+            ],
+        )
+
+        self.api.force_authenticate(user=self.collaborator)
+        self.assertEqual(
+            self.api.get("/api/v1/admin/administradores/").status_code,
+            403,
+        )
+
+    def test_delegated_administration_permission_controls_permission_management(self):
+        self.api.force_authenticate(user=self.collaborator)
+        self.assertEqual(self.api.get("/api/v1/admin/administradores/").status_code, 403)
+
+        PermissaoColaborador.objects.create(
+            colaborador_id=self.collaborator.pk,
+            codigo=PermissaoColaborador.Codigo.GERIR_ADMINISTRADORES,
+            concedida_por=self.admin,
+        )
+        self.assertEqual(self.api.get("/api/v1/admin/administradores/").status_code, 200)
+        collaborators_response = self.api.get("/api/v1/colaboradores/")
+        self.assertEqual(collaborators_response.status_code, 200)
+        self.assertEqual(
+            set(collaborators_response.data[0]),
+            {"id", "nome", "email", "ativo", "permissoes"},
+        )
+        detail_response = self.api.get(
+            f"/api/v1/colaboradores/{self.collaborator.pk}/"
+        )
+        self.assertEqual(
+            set(detail_response.data),
+            {"id", "nome", "email", "ativo", "permissoes"},
+        )
+        self.assertEqual(
+            self.api.patch(
+                f"/api/v1/colaboradores/{self.collaborator.pk}/",
+                {"nome": "Alteração não permitida"},
+                format="json",
+            ).status_code,
+            403,
+        )
+
+        update_response = self.api.patch(
+            f"/api/v1/colaboradores/{self.collaborator.pk}/",
+            {"permissoes": [PermissaoColaborador.Codigo.GERIR_CLIENTES]},
+            format="json",
+        )
+        self.assertEqual(update_response.status_code, 200)
+        self.assertEqual(
+            set(update_response.data),
+            {"id", "nome", "email", "ativo", "permissoes"},
+        )
+        self.assertEqual(
+            update_response.data["permissoes"],
+            [PermissaoColaborador.Codigo.GERIR_CLIENTES],
+        )
+        self.assertEqual(self.api.get("/api/v1/clientes/").status_code, 200)
+        self.assertEqual(self.api.get("/api/v1/admin/administradores/").status_code, 403)
+        self.assertEqual(self.collaborator.colaborador.nome, "Técnico")
+
+    def test_manage_notifications_permission_controls_admin_messages(self):
+        self.api.force_authenticate(user=self.collaborator)
+        url = "/api/v1/admin/mensagens/"
+        self.assertEqual(self.api.get(url).status_code, 403)
+
+        PermissaoColaborador.objects.create(
+            colaborador_id=self.collaborator.pk,
+            codigo=PermissaoColaborador.Codigo.GERIR_NOTIFICACOES,
+            concedida_por=self.admin,
+        )
+
+        self.assertEqual(self.api.get(url).status_code, 200)
+
+    def test_create_work_capability_allows_reference_data_and_work_creation(self):
+        self.api.force_authenticate(user=self.collaborator)
+        PermissaoColaborador.objects.create(
+            colaborador_id=self.collaborator.pk,
+            codigo=PermissaoColaborador.Codigo.CRIAR_TRABALHOS,
+            concedida_por=self.admin,
+        )
+
+        clients_response = self.api.get("/api/v1/clientes/")
+        collaborators_response = self.api.get("/api/v1/colaboradores/")
+        self.assertEqual(clients_response.status_code, 200)
+        self.assertEqual(collaborators_response.status_code, 200)
+        self.assertEqual(set(clients_response.data[0]), {"id", "nome"})
+        self.assertEqual(set(collaborators_response.data[0]), {"id", "nome"})
+        self.assertEqual(self.api.get("/api/v1/tipos-trabalho/").status_code, 200)
+        self.assertEqual(
+            self.api.post("/api/v1/trabalhos/criar/", {}, format="json").status_code,
+            201,
+        )
+
+    def test_manage_clients_permission_supports_database_backed_client_crud(self):
+        self.api.force_authenticate(user=self.collaborator)
+        PermissaoColaborador.objects.create(
+            colaborador_id=self.collaborator.pk,
+            codigo=PermissaoColaborador.Codigo.GERIR_CLIENTES,
+            concedida_por=self.admin,
+        )
+        payload = {
+            "nome": "Clínica Delegada",
+            "nif": "987654321",
+            "email_contacto": "clinica-delegada@example.com",
+            "password": "secure-password-123",
+            "telefone": "912345678",
+            "morada": "Rua de Teste, 1",
+            "medicos_responsaveis": ["Dra. Teste"],
+        }
+
+        create_response = self.api.post(
+            "/api/v1/clientes/",
+            payload,
+            format="json",
+        )
+        self.assertEqual(create_response.status_code, 201)
+        client_id = create_response.data["id"]
+        self.assertTrue(Cliente.objects.get(pk=client_id).ativo)
+
+        detail_response = self.api.get(f"/api/v1/clientes/{client_id}/")
+        update_response = self.api.patch(
+            f"/api/v1/clientes/{client_id}/",
+            {"nome": "Clínica Atualizada"},
+            format="json",
+        )
+        self.assertEqual(detail_response.status_code, 200)
+        self.assertEqual(update_response.status_code, 200)
+        self.assertEqual(update_response.data["nome"], "Clínica Atualizada")
+
+    def test_administrator_can_create_collaborator_and_accept_single_use_invitation(self):
+        self.api.force_authenticate(user=self.admin)
+
+        response = self.api.post(
+            "/api/v1/colaboradores/",
+            {
+                "nome": "Joana Silva",
+                "email": "JOANA@example.com",
+                "telefone": "+351 912 345 678",
+                "funcao_especialidade": "Técnica de prótese",
+                "ativo": True,
+                "permissoes": ["rececao_trabalhos"],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["nome"], "Joana Silva")
+        self.assertEqual(response.data["email"], "joana@example.com")
+        self.assertEqual(response.data["permissoes"], ["rececao_trabalhos"])
+        self.assertEqual(response["Cache-Control"], "no-store")
+        collaborator = Colaborador.objects.get(utilizador__email="joana@example.com")
+        self.assertEqual(collaborator.telefone, "+351 912 345 678")
+        self.assertEqual(collaborator.funcao_especialidade, "Técnica de prótese")
+        self.assertTrue(collaborator.ativo)
+        self.assertTrue(
+            PermissaoColaborador.objects.filter(
+                colaborador=collaborator,
+                codigo="rececao_trabalhos",
+                concedida_por=self.admin,
+            ).exists()
+        )
+        self.assertTrue(collaborator.utilizador.password_hash.startswith("!"))
+
+        invitation_url = urlparse(response.data["link_convite"])
+        token = parse_qs(invitation_url.query)["token"][0]
+        invitation = Convite.objects.get(utilizador_criado=collaborator.utilizador)
+        self.assertEqual(
+            invitation.token_hash,
+            hashlib.sha256(token.encode("utf-8")).hexdigest(),
+        )
+        self.assertEqual(invitation.perfil, "colaborador")
+        self.assertGreater(invitation.expira_em, django_timezone.now())
+
+        public_api = APIClient()
+        invitation.expira_em = django_timezone.now() - timedelta(seconds=1)
+        invitation.save(update_fields=("expira_em",))
+        expired_response = public_api.get(
+            "/api/v1/convites/colaborador/",
+            {"token": token},
+        )
+        self.assertEqual(expired_response.status_code, 400)
+        invitation.expira_em = django_timezone.now() + timedelta(days=1)
+        invitation.save(update_fields=("expira_em",))
+
+        invitation_response = public_api.get(
+            "/api/v1/convites/colaborador/",
+            {"token": token},
+        )
+        self.assertEqual(invitation_response.status_code, 200)
+        self.assertEqual(invitation_response.data["email"], "joana@example.com")
+        self.assertEqual(invitation_response.data["nome"], "Joana Silva")
+
+        password_data = {
+            "token": token,
+            "password": "secure-password-123",
+            "confirm_password": "secure-password-123",
+        }
+        mismatch_response = public_api.post(
+            "/api/v1/convites/colaborador/",
+            {**password_data, "confirm_password": "different-password"},
+            format="json",
+        )
+        self.assertEqual(mismatch_response.status_code, 400)
+        self.assertIsNone(invitation.usado_em)
+
+        accept_response = public_api.post(
+            "/api/v1/convites/colaborador/",
+            password_data,
+            format="json",
+        )
+        self.assertEqual(accept_response.status_code, 200)
+        collaborator.utilizador.refresh_from_db()
+        invitation.refresh_from_db()
+        self.assertTrue(
+            check_password(
+                "secure-password-123",
+                collaborator.utilizador.password_hash,
+            )
+        )
+        self.assertIsNotNone(invitation.usado_em)
+        replay_response = public_api.post(
+            "/api/v1/convites/colaborador/",
+            password_data,
+            format="json",
+        )
+        self.assertEqual(replay_response.status_code, 400)
+
+    def test_collaborator_creation_rejects_duplicate_email_and_invalid_invite(self):
+        self.api.force_authenticate(user=self.admin)
+        response = self.api.post(
+            "/api/v1/colaboradores/",
+            {
+                "nome": "Duplicado",
+                "email": "TECNICO@example.com",
+                "telefone": "912345678",
+                "funcao_especialidade": "Técnico",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            Colaborador.objects.filter(utilizador__email__iexact="tecnico@example.com").count(),
+            1,
+        )
+
+        public_api = APIClient()
+        invalid_invitation = public_api.get(
+            "/api/v1/convites/colaborador/",
+            {"token": "invalid-token"},
+        )
+        self.assertEqual(invalid_invitation.status_code, 400)
+
+    def test_administrator_can_update_collaborator_details_and_permissions(self):
+        self.api.force_authenticate(user=self.admin)
+
+        response = self.api.patch(
+            f"/api/v1/colaboradores/{self.collaborator.pk}/",
+            {
+                "nome": "Filipe Martins",
+                "email": "filipe.martins@example.com",
+                "telefone": "+351 912 440 218",
+                "funcao_especialidade": "Técnico CAD/CAM",
+                "ativo": False,
+                "permissoes": ["rececao_trabalhos"],
+                "password": "new-password-123",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        collaborator_profile = Colaborador.objects.get(pk=self.collaborator.pk)
+        collaborator_profile.refresh_from_db()
+        self.collaborator.refresh_from_db()
+        self.assertEqual(collaborator_profile.nome, "Filipe Martins")
+        self.assertEqual(collaborator_profile.telefone, "+351 912 440 218")
+        self.assertEqual(
+            collaborator_profile.funcao_especialidade,
+            "Técnico CAD/CAM",
+        )
+        self.assertFalse(collaborator_profile.ativo)
+        self.assertEqual(self.collaborator.email, "filipe.martins@example.com")
+        self.assertFalse(self.collaborator.ativo)
+        self.assertTrue(
+            check_password("new-password-123", self.collaborator.password_hash)
+        )
+        self.assertEqual(response.data["id"], collaborator_profile.pk)
+        self.assertEqual(response.data["permissoes"], ["rececao_trabalhos"])
+
+        revoke_response = self.api.patch(
+            f"/api/v1/colaboradores/{self.collaborator.pk}/",
+            {"ativo": True, "permissoes": []},
+            format="json",
+        )
+
+        self.assertEqual(revoke_response.status_code, 200)
+        collaborator_profile.refresh_from_db()
+        self.collaborator.refresh_from_db()
+        self.assertTrue(collaborator_profile.ativo)
+        self.assertTrue(self.collaborator.ativo)
+        self.assertFalse(
+            PermissaoColaborador.objects.filter(
+                colaborador=collaborator_profile,
+                codigo="rececao_trabalhos",
+            ).exists()
+        )
+
+    def test_only_administrators_can_read_or_update_a_collaborator(self):
+        self.api.force_authenticate(user=self.collaborator)
+
+        detail_url = f"/api/v1/colaboradores/{self.collaborator.pk}/"
+        self.assertEqual(self.api.get(detail_url).status_code, 403)
+        self.assertEqual(
+            self.api.patch(detail_url, {"nome": "Não autorizado"}).status_code,
+            403,
+        )
 
     def test_administrator_can_list_pending_clients_and_collaborators(self):
         client_user, _ = self.create_pending_client(
@@ -1111,6 +1466,32 @@ class WorkAccessApiTests(TransactionTestCase):
             self.collaborator.pk,
         )
 
+    def test_manage_work_permission_can_create_and_assign_a_work_specific_stage(self):
+        PermissaoColaborador.objects.create(
+            colaborador_id=self.collaborator.pk,
+            codigo=PermissaoColaborador.Codigo.GERIR_TRABALHOS,
+            concedida_por=self.admin,
+        )
+        self.api.force_authenticate(user=self.collaborator)
+
+        response = self.api.post(
+            f"/api/v1/trabalhos/{self.client_work.pk}/execucao/etapa/",
+            {
+                "acao": "atribuir",
+                "etapa_nome": "Etapa delegada",
+                "colaborador_id": self.collaborator.pk,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        stage = EtapaTrabalho.objects.get(trabalho=self.client_work)
+        self.assertEqual(stage.nome, "Etapa delegada")
+        self.assertEqual(
+            RegistoEtapa.objects.get(etapa_trabalho=stage).colaborador_id,
+            self.collaborator.pk,
+        )
+
     def test_collaborator_cannot_create_a_work_specific_stage(self):
         self.api.force_authenticate(user=self.collaborator)
 
@@ -1211,6 +1592,79 @@ class WorkAccessApiTests(TransactionTestCase):
             ),
             ["encaminhado"],
         )
+
+    def test_completing_billing_stage_keeps_work_open_until_admin_finalizes(self):
+        billing_template = self.create_template_stage("Faturação", 1)
+        billing_stage = self.create_work_stage(
+            self.client_work,
+            billing_template,
+            "Faturação",
+            1,
+            state="em_progresso",
+        )
+        self.api.force_authenticate(user=self.admin)
+        stage_response = self.api.post(
+            f"/api/v1/trabalhos/{self.client_work.pk}/execucao/etapa/",
+            {"acao": "concluir", "etapa_id": billing_stage.pk},
+            format="json",
+        )
+        self.assertEqual(stage_response.status_code, 200)
+        self.client_work.refresh_from_db()
+        self.assertEqual(self.client_work.estado, "em_progresso")
+        self.assertIsNone(self.client_work.data_finalizacao)
+
+        response = self.api.post(
+            f"/api/v1/trabalhos/{self.client_work.pk}/concluir/",
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["estado"], "Concluído")
+        self.client_work.refresh_from_db()
+        self.assertEqual(self.client_work.estado, "concluido")
+        self.assertIsNotNone(self.client_work.data_finalizacao)
+        self.assertTrue(
+            Auditoria.objects.filter(
+                trabalho=self.client_work,
+                entidade="trabalho",
+                detalhes__acao="trabalho_concluido",
+            ).exists()
+        )
+
+    def test_work_cannot_be_finalized_before_billing_or_other_active_stages(self):
+        billing_template = self.create_template_stage("Faturação", 1)
+        other_template = self.create_template_stage("Acabamento", 2)
+        billing_stage = self.create_work_stage(
+            self.client_work,
+            billing_template,
+            "Faturação",
+            1,
+            state="pendente",
+        )
+        other_stage = self.create_work_stage(
+            self.client_work,
+            other_template,
+            "Acabamento",
+            2,
+            state="pendente",
+        )
+        self.api.force_authenticate(user=self.admin)
+        url = f"/api/v1/trabalhos/{self.client_work.pk}/concluir/"
+
+        response = self.api.post(url, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Faturação", response.data["detail"])
+
+        billing_stage.estado = "concluida"
+        billing_stage.save(update_fields=("estado",))
+        response = self.api.post(url, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("todas as etapas ativas", response.data["detail"])
+
+        other_stage.estado = "concluida"
+        other_stage.save(update_fields=("estado",))
+        response = self.api.post(url, format="json")
+        self.assertEqual(response.status_code, 200)
 
     def test_standby_and_reopen_keep_stage_open_without_responsible(self):
         template = self.create_template_stage("Polimento", 1)

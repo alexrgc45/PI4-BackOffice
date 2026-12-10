@@ -1,5 +1,10 @@
+import hashlib
 import os
+import secrets
+import unicodedata
 import uuid
+from datetime import timedelta
+from urllib.parse import urlencode
 
 from django.contrib.auth.hashers import make_password
 from django.core.files.storage import default_storage
@@ -7,6 +12,7 @@ from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.db.models import F, Max, Q
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
+from django.urls import reverse
 from django.utils import timezone
 from rest_framework import generics, viewsets
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
@@ -49,16 +55,32 @@ from .permissions import (
     IsLaboratoryStaff,
 )
 from .roles import (
+    ACEITAR_UTILIZADORES,
     ADMINISTRATOR,
     CLIENT,
     COLLABORATOR,
+    CONFIGURAR_ETAPAS,
+    CRIAR_TRABALHOS,
+    GERIR_ADMINISTRADORES,
+    GERIR_CLIENTES,
+    GERIR_COLABORADORES,
+    GERIR_NOTIFICACOES,
+    GERIR_TRABALHOS,
+    HISTORICO_EQUIPA,
     RECECAO_TRABALHOS,
     get_user_role,
+    user_has_permission,
 )
 from .serializers import (
     AdminPasswordChangeSerializer,
+    AdminAccessSerializer,
     AdminProfileSerializer,
+    AdminClienteCreateSerializer,
+    AdminColaboradorCreateSerializer,
+    AdminColaboradorUpdateSerializer,
+    CollaboratorInvitationAcceptSerializer,
     ClienteSerializer,
+    ClienteDetailSerializer,
     ColaboradorSerializer,
     CurrentUserSerializer,
     EncomendaRececaoSerializer,
@@ -71,12 +93,15 @@ from .serializers import (
     PortalMessageSerializer,
     NotaExecucaoCreateSerializer,
     PermissaoColaboradorSerializer,
+    AdminPermissionCollaboratorSerializer,
     TokenObtainSerializer,
     TrabalhoSerializer,
     TrabalhoDetalheViewSerializer,
     TrabalhoCreateSerializer,
     TrabalhoFicheiroUploadSerializer,
     NotificacaoSerializer,
+    WorkReferenceClientSerializer,
+    WorkReferenceCollaboratorSerializer,
     UtilizadorPendenteSerializer,
     UtilizadorPendenteViewSerializer,
     TemplateEtapaCreateSerializer,
@@ -94,10 +119,22 @@ COLLABORATOR_HIDDEN_WORK_STATES = (
 )
 
 
+def is_billing_stage(stage):
+    normalized_name = (
+        unicodedata.normalize("NFKD", stage.nome)
+        .encode("ascii", "ignore")
+        .decode("ascii")
+        .casefold()
+    )
+    return "fatur" in normalized_name
+
+
 def staff_work_queryset(user):
     queryset = Trabalho.objects.all()
     role = get_user_role(user)
     if role == COLLABORATOR:
+        if user_has_permission(user, GERIR_TRABALHOS):
+            return queryset
         return queryset.exclude(estado__in=COLLABORATOR_HIDDEN_WORK_STATES)
     if role == ADMINISTRATOR:
         return queryset
@@ -341,7 +378,8 @@ class ClienteMensagemReadView(APIView):
 
 
 class AdminMensagensView(APIView):
-    permission_classes = (IsAdministrator,)
+    permission_classes = (HasDelegatedPermission,)
+    permission_code = GERIR_NOTIFICACOES
 
     def get(self, request):
         client_user_ids = Cliente.objects.filter(
@@ -393,7 +431,8 @@ class AdminMensagensView(APIView):
 
 
 class AdminMensagemReadView(APIView):
-    permission_classes = (IsAdministrator,)
+    permission_classes = (HasDelegatedPermission,)
+    permission_code = GERIR_NOTIFICACOES
 
     def post(self, request, pk):
         with transaction.atomic():
@@ -443,6 +482,17 @@ class AdminProfileView(APIView):
         return Response(serializer.data)
 
 
+class AdminAccessListView(generics.ListAPIView):
+    serializer_class = AdminAccessSerializer
+    permission_classes = (HasDelegatedPermission,)
+    permission_code = GERIR_ADMINISTRADORES
+
+    def get_queryset(self):
+        return Administrador.objects.select_related("utilizador").order_by(
+            "nome", "utilizador_id"
+        )
+
+
 class AdminPasswordChangeView(APIView):
     permission_classes = (IsAdministrator,)
 
@@ -467,9 +517,24 @@ class AdminPasswordChangeView(APIView):
         return Response({"detail": "Palavra-passe alterada com sucesso."})
 
 
-class ClienteListView(generics.ListAPIView):
+class ClienteListView(generics.ListCreateAPIView):
     serializer_class = ClienteSerializer
-    permission_classes = (IsAdministrator,)
+    permission_classes = (HasDelegatedPermission,)
+    permission_codes_by_method = {
+        "GET": (GERIR_CLIENTES, CRIAR_TRABALHOS),
+        "POST": (GERIR_CLIENTES,),
+    }
+
+    def get_serializer_class(self):
+        if self.request.method == "POST":
+            return AdminClienteCreateSerializer
+        if (
+            self.request.method == "GET"
+            and user_has_permission(self.request.user, CRIAR_TRABALHOS)
+            and not user_has_permission(self.request.user, GERIR_CLIENTES)
+        ):
+            return WorkReferenceClientSerializer
+        return super().get_serializer_class()
 
     def get_queryset(self):
         return (
@@ -478,20 +543,200 @@ class ClienteListView(generics.ListAPIView):
             .order_by("nome", "pk")
         )
 
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        client = serializer.save()
+        response_data = ClienteDetailSerializer(client).data
+        return Response(response_data, status=201)
+
+
+class ClienteDetailView(generics.RetrieveUpdateAPIView):
+    permission_classes = (HasDelegatedPermission,)
+    permission_code = GERIR_CLIENTES
+
+    def get_queryset(self):
+        return Cliente.objects.select_related("utilizador").prefetch_related(
+            "medicos_responsaveis"
+        )
+
+    def get_serializer_class(self):
+        if self.request.method in ("PATCH", "PUT"):
+            return AdminClienteCreateSerializer
+        return ClienteDetailSerializer
+
 
 class ColaboradorListView(generics.ListAPIView):
     serializer_class = ColaboradorSerializer
-    permission_classes = (IsAdministrator,)
+    permission_classes = (HasDelegatedPermission,)
+    permission_codes_by_method = {
+        "GET": (GERIR_COLABORADORES, GERIR_ADMINISTRADORES, CRIAR_TRABALHOS),
+        "POST": (GERIR_COLABORADORES,),
+    }
+
+    def get_serializer_class(self):
+        if self.request.method == "GET":
+            if (
+                user_has_permission(self.request.user, GERIR_ADMINISTRADORES)
+                and not user_has_permission(self.request.user, GERIR_COLABORADORES)
+            ):
+                return AdminPermissionCollaboratorSerializer
+            if (
+                user_has_permission(self.request.user, CRIAR_TRABALHOS)
+                and not user_has_permission(self.request.user, GERIR_COLABORADORES)
+            ):
+                return WorkReferenceCollaboratorSerializer
+        return super().get_serializer_class()
 
     def get_queryset(self):
         return Colaborador.objects.select_related("utilizador").prefetch_related(
             "permissoes"
         ).order_by("nome", "pk")
 
+    def post(self, request):
+        serializer = AdminColaboradorCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        now = timezone.now()
+        token = secrets.token_urlsafe(32)
+
+        with transaction.atomic():
+            user = Utilizador.objects.create(
+                email=data["email"],
+                password_hash=make_password(None),
+                ativo=data["ativo"],
+                criado_em=now,
+                atualizado_em=now,
+            )
+            collaborator = Colaborador.objects.create(
+                utilizador=user,
+                nome=data["nome"],
+                telefone=data["telefone"],
+                funcao_especialidade=data["funcao_especialidade"],
+                ativo=data["ativo"],
+            )
+            for code in data["permissoes"]:
+                PermissaoColaborador.objects.create(
+                    colaborador=collaborator,
+                    codigo=code,
+                    concedida_por=request.user,
+                )
+            Convite.objects.create(
+                email=user.email,
+                token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+                perfil=COLLABORATOR,
+                criado_por=request.user,
+                criado_em=now,
+                expira_em=now + timedelta(days=7),
+                utilizador_criado=user,
+            )
+
+        response_data = dict(ColaboradorSerializer(collaborator).data)
+        invite_path = reverse("core:collaborator_invitation")
+        response_data["link_convite"] = request.build_absolute_uri(
+            f"{invite_path}?{urlencode({'token': token})}"
+        )
+        response = Response(response_data, status=201)
+        response["Cache-Control"] = "no-store"
+        return response
+
+
+class ColaboradorDetailView(generics.RetrieveUpdateAPIView):
+    serializer_class = AdminColaboradorUpdateSerializer
+    permission_classes = (HasDelegatedPermission,)
+    permission_codes_by_method = {
+        "GET": (GERIR_COLABORADORES, GERIR_ADMINISTRADORES),
+        "PATCH": (GERIR_COLABORADORES, GERIR_ADMINISTRADORES),
+        "PUT": (GERIR_COLABORADORES, GERIR_ADMINISTRADORES),
+    }
+    queryset = Colaborador.objects.select_related("utilizador").prefetch_related(
+        "permissoes"
+    )
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["permission_only"] = (
+            user_has_permission(self.request.user, GERIR_ADMINISTRADORES)
+            and not user_has_permission(self.request.user, GERIR_COLABORADORES)
+        )
+        return context
+
+    def update(self, request, *args, **kwargs):
+        if (
+            get_user_role(request.user) == COLLABORATOR
+            and user_has_permission(request.user, GERIR_ADMINISTRADORES)
+            and not user_has_permission(request.user, GERIR_COLABORADORES)
+        ):
+            allowed_fields = {"permissoes"}
+            if set(request.data) - allowed_fields:
+                raise PermissionDenied(
+                    "Esta capacidade permite apenas alterar as permissões do colaborador."
+                )
+        return super().update(request, *args, **kwargs)
+
+
+class CollaboratorInvitationView(APIView):
+    permission_classes = (AllowAny,)
+
+    def get_invitation(self, token, lock=False):
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        invitations = Convite.objects.select_related("utilizador_criado").filter(
+            token_hash=token_hash,
+            perfil=COLLABORATOR,
+            utilizador_criado__isnull=False,
+        )
+        if lock:
+            invitations = invitations.select_for_update()
+        invitation = invitations.first()
+
+        if (
+            invitation is None
+            or invitation.usado_em is not None
+            or invitation.expira_em <= timezone.now()
+            or not Colaborador.objects.filter(
+                utilizador_id=invitation.utilizador_criado_id
+            ).exists()
+        ):
+            raise ValidationError(
+                {"token": "O convite é inválido, expirou ou já foi utilizado."}
+            )
+        return invitation
+
+    def get(self, request):
+        token = request.query_params.get("token", "")
+        invitation = self.get_invitation(token)
+        response = Response(
+            {
+                "email": invitation.email,
+                "nome": invitation.utilizador_criado.colaborador.nome,
+            }
+        )
+        response["Cache-Control"] = "no-store"
+        return response
+
+    def post(self, request):
+        serializer = CollaboratorInvitationAcceptSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        with transaction.atomic():
+            invitation = self.get_invitation(data["token"], lock=True)
+            user = invitation.utilizador_criado
+            user.password_hash = make_password(data["password"])
+            user.atualizado_em = timezone.now()
+            user.save(update_fields=("password_hash", "atualizado_em"))
+            invitation.usado_em = timezone.now()
+            invitation.save(update_fields=("usado_em",))
+
+        return Response(
+            {"detail": "Password definida. Já pode iniciar sessão."}
+        )
+
 
 class UtilizadorPendenteListView(generics.ListAPIView):
     serializer_class = UtilizadorPendenteSerializer
-    permission_classes = (IsAdministrator,)
+    permission_classes = (HasDelegatedPermission,)
+    permission_code = ACEITAR_UTILIZADORES
 
     def get_serializer_class(self):
         if connection.vendor == "postgresql":
@@ -549,7 +794,8 @@ def get_pending_user(pk):
 
 
 class UtilizadorPendenteApproveView(APIView):
-    permission_classes = (IsAdministrator,)
+    permission_classes = (HasDelegatedPermission,)
+    permission_code = ACEITAR_UTILIZADORES
 
     def post(self, request, pk):
         with transaction.atomic():
@@ -574,7 +820,8 @@ class UtilizadorPendenteApproveView(APIView):
 
 
 class UtilizadorPendenteRejectView(APIView):
-    permission_classes = (IsAdministrator,)
+    permission_classes = (HasDelegatedPermission,)
+    permission_code = ACEITAR_UTILIZADORES
 
     def delete(self, request, pk):
         try:
@@ -653,14 +900,16 @@ class NotificacaoMarkReadView(APIView):
 
 class TipoTrabalhoListView(generics.ListAPIView):
     serializer_class = TipoTrabalhoSerializer
-    permission_classes = (IsAdministrator,)
+    permission_classes = (HasDelegatedPermission,)
+    permission_codes = (CRIAR_TRABALHOS, CONFIGURAR_ETAPAS)
 
     def get_queryset(self):
         return TipoTrabalho.objects.order_by("nome", "pk")
 
 
 class TemplateEtapaListCreateView(generics.ListCreateAPIView):
-    permission_classes = (IsAdministrator,)
+    permission_classes = (HasDelegatedPermission,)
+    permission_code = CONFIGURAR_ETAPAS
 
     def get_serializer_class(self):
         if self.request.method == "POST":
@@ -719,7 +968,8 @@ class TemplateEtapaListCreateView(generics.ListCreateAPIView):
 
 class TemplateEtapaUpdateView(generics.UpdateAPIView):
     serializer_class = TemplateEtapaSerializer
-    permission_classes = (IsAdministrator,)
+    permission_classes = (HasDelegatedPermission,)
+    permission_code = CONFIGURAR_ETAPAS
     queryset = TemplateEtapa.objects.select_for_update()
 
     def update(self, request, *args, **kwargs):
@@ -804,6 +1054,8 @@ class TrabalhoViewSet(viewsets.ReadOnlyModelViewSet):
             if role == ADMINISTRATOR:
                 return queryset.order_by("-criado_em")
             if role == COLLABORATOR:
+                if user_has_permission(user, GERIR_TRABALHOS):
+                    return queryset.order_by("-criado_em")
                 visible_works = queryset.exclude(
                     estado__in=COLLABORATOR_HIDDEN_WORK_STATES
                 )
@@ -831,6 +1083,8 @@ class TrabalhoViewSet(viewsets.ReadOnlyModelViewSet):
         if role == ADMINISTRATOR:
             return queryset.order_by("-criado_em")
         if role == COLLABORATOR:
+            if user_has_permission(user, GERIR_TRABALHOS):
+                return queryset.order_by("-criado_em")
             visible_works = queryset.exclude(
                 estado__in=COLLABORATOR_HIDDEN_WORK_STATES
             )
@@ -856,11 +1110,14 @@ class TrabalhoRealizadosView(APIView):
 
     def get(self, request):
         if get_user_role(request.user) == COLLABORATOR:
-            work_ids = RegistoEtapa.objects.filter(
-                colaborador_id=request.user.pk,
-                etapa_trabalho__trabalho__estado__in=self.completed_states,
-            ).values_list("etapa_trabalho__trabalho_id", flat=True)
-            work_filter = {"pk__in": work_ids}
+            if user_has_permission(request.user, HISTORICO_EQUIPA):
+                work_filter = {"estado__in": self.completed_states}
+            else:
+                work_ids = RegistoEtapa.objects.filter(
+                    colaborador_id=request.user.pk,
+                    etapa_trabalho__trabalho__estado__in=self.completed_states,
+                ).values_list("etapa_trabalho__trabalho_id", flat=True)
+                work_filter = {"pk__in": work_ids}
         else:
             work_filter = {"estado__in": self.completed_states}
 
@@ -881,7 +1138,8 @@ class TrabalhoRealizadosView(APIView):
 
 
 class TrabalhoReabrirView(APIView):
-    permission_classes = (IsAdministrator,)
+    permission_classes = (HasDelegatedPermission,)
+    permission_code = GERIR_TRABALHOS
     completed_states = ("concluido", "Concluído", "Entregue")
 
     def post(self, request, pk):
@@ -946,6 +1204,81 @@ class TrabalhoReabrirView(APIView):
                 "trabalho_id": work.pk,
                 "etapa_id": stage.pk,
                 "estado": "Em Processamento",
+            }
+        )
+
+
+class TrabalhoConcluirView(APIView):
+    permission_classes = (HasDelegatedPermission,)
+    permission_code = GERIR_TRABALHOS
+    completed_states = ("concluido", "Concluído", "Entregue")
+
+    def post(self, request, pk):
+        now = timezone.now()
+        with transaction.atomic():
+            work = get_object_or_404(
+                Trabalho.objects.select_for_update(),
+                pk=pk,
+            )
+            if work.estado in self.completed_states:
+                return Response(
+                    {"trabalho_id": work.pk, "estado": "Concluído"},
+                )
+
+            stages = list(
+                EtapaTrabalho.objects.select_for_update()
+                .filter(trabalho=work)
+                .order_by("ordem", "pk")
+            )
+            if not any(
+                is_billing_stage(stage) and stage.estado == "concluida"
+                for stage in stages
+            ):
+                raise ValidationError(
+                    {"detail": "Conclui a etapa Faturação antes de concluir o trabalho."}
+                )
+            if any(
+                stage.ativa and stage.estado != "concluida"
+                for stage in stages
+            ):
+                raise ValidationError(
+                    {"detail": "Conclui todas as etapas ativas antes de concluir o trabalho."}
+                )
+
+            previous_state = work.estado
+            work.estado = "concluido"
+            work.justificacao_standby = None
+            work.data_finalizacao = now
+            work.atualizado_em = now
+            work.save(
+                update_fields=(
+                    "estado",
+                    "justificacao_standby",
+                    "data_finalizacao",
+                    "atualizado_em",
+                )
+            )
+            Auditoria.objects.create(
+                utilizador=request.user,
+                trabalho=work,
+                origem="backoffice",
+                entidade="trabalho",
+                entidade_id=work.pk,
+                acao="atualizar",
+                detalhes={
+                    "acao": "trabalho_concluido",
+                    "estado_anterior": previous_state,
+                    "estado_novo": work.estado,
+                    "etapa": "Faturação",
+                },
+                data_hora=now,
+            )
+
+        return Response(
+            {
+                "trabalho_id": work.pk,
+                "estado": "Concluído",
+                "detail": "Trabalho concluído.",
             }
         )
 
@@ -1058,6 +1391,7 @@ class TrabalhoExecucaoView(APIView):
                     if details.get("etapa_seguinte_id")
                     else "Etapa concluída"
                 ),
+                "trabalho_concluido": "Trabalho concluído após faturação",
             }.get(action)
             detail_parts = []
 
@@ -1239,6 +1573,7 @@ class TrabalhoExecucaoView(APIView):
         )
         return Response(
             {
+                "estado_trabalho": trabalho.estado,
                 "etapa_atual": (
                     self.serialize_stage(etapa_atual, latest_records, active_records)
                     if etapa_atual is not None
@@ -1572,6 +1907,10 @@ class TrabalhoExecucaoEtapaView(APIView):
             work.estado = "em_progresso"
             work.justificacao_standby = None
             work.data_finalizacao = None
+        elif any(stage.ativa and is_billing_stage(stage) for stage in stages):
+            work.estado = "em_progresso"
+            work.justificacao_standby = None
+            work.data_finalizacao = None
         else:
             work.estado = "concluido"
             work.justificacao_standby = None
@@ -1587,7 +1926,7 @@ class TrabalhoExecucaoEtapaView(APIView):
         )
 
     def check_assignment(self, request, stage, active_record, latest_record):
-        if get_user_role(request.user) == ADMINISTRATOR:
+        if user_has_permission(request.user, GERIR_TRABALHOS):
             return
         assignment = active_record
         if stage.estado == "standby":
@@ -1619,9 +1958,9 @@ class TrabalhoExecucaoEtapaView(APIView):
             now = timezone.now()
             stage = None
             if action in ("atribuir", "assumir") and data.get("etapa_nome"):
-                if get_user_role(request.user) != ADMINISTRATOR:
+                if not user_has_permission(request.user, GERIR_TRABALHOS):
                     raise PermissionDenied(
-                        "Só um administrador pode criar uma etapa para o trabalho."
+                        "Só quem pode gerir trabalhos pode criar uma etapa."
                     )
                 stage = EtapaTrabalho.objects.create(
                     trabalho=work,
@@ -1689,8 +2028,10 @@ class TrabalhoExecucaoEtapaView(APIView):
                         {"etapa_id": "A etapa já tem um registo de execução ativo."}
                     )
                 if action == "atribuir":
-                    if get_user_role(request.user) != ADMINISTRATOR:
-                        raise PermissionDenied("Só um administrador pode atribuir etapas.")
+                    if not user_has_permission(request.user, GERIR_TRABALHOS):
+                        raise PermissionDenied(
+                            "Só quem pode gerir trabalhos pode atribuir etapas."
+                        )
                     collaborator = self.get_collaborator(data["colaborador_id"])
                 else:
                     if get_user_role(request.user) != COLLABORATOR:
@@ -1983,7 +2324,8 @@ class TrabalhoFicheiroDeleteView(APIView):
 
 class TrabalhoCreateView(generics.CreateAPIView):
     serializer_class = TrabalhoCreateSerializer
-    permission_classes = (IsAdministrator,)
+    permission_classes = (HasDelegatedPermission,)
+    permission_code = CRIAR_TRABALHOS
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -2148,7 +2490,8 @@ class TrabalhoCreateView(generics.CreateAPIView):
 
 class PermissaoColaboradorListCreateView(generics.ListCreateAPIView):
     serializer_class = PermissaoColaboradorSerializer
-    permission_classes = (IsAdministrator,)
+    permission_classes = (HasDelegatedPermission,)
+    permission_code = GERIR_ADMINISTRADORES
 
     def get_queryset(self):
         return PermissaoColaborador.objects.filter(
@@ -2184,7 +2527,8 @@ class PermissaoColaboradorListCreateView(generics.ListCreateAPIView):
 
 class PermissaoColaboradorDeleteView(generics.DestroyAPIView):
     serializer_class = PermissaoColaboradorSerializer
-    permission_classes = (IsAdministrator,)
+    permission_classes = (HasDelegatedPermission,)
+    permission_code = GERIR_ADMINISTRADORES
     lookup_field = "codigo"
 
     def get_queryset(self):

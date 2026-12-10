@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../services/admin_api.dart';
+
 class DetalheTrabalhoPage extends StatelessWidget {
   // Parâmetros dinâmicos passados a partir da lista de trabalhos
   final String codigo;
@@ -20,6 +22,33 @@ class DetalheTrabalhoPage extends StatelessWidget {
     required this.estado,
     required this.corEstado,
   });
+
+  factory DetalheTrabalhoPage.fromTrabalho(AdminTrabalho trabalho) {
+    final prazo = trabalho.dataLimite;
+    return DetalheTrabalhoPage(
+      codigo: '#${trabalho.id}',
+      cliente: '${trabalho.cliente} / ${trabalho.paciente}',
+      tipoTrabalho: trabalho.tipo,
+      medico: 'Não indicado',
+      dataEntrega: prazo == null
+          ? 'Sem prazo definido'
+          : '${prazo.day.toString().padLeft(2, '0')}/'
+                '${prazo.month.toString().padLeft(2, '0')}/${prazo.year}',
+      estado: trabalho.estado,
+      corEstado: _corPorEstado(trabalho.estado),
+    );
+  }
+
+  static Color _corPorEstado(String estado) {
+    final normalizado = estado.toLowerCase();
+    if (normalizado.contains('conclu') || normalizado.contains('avalia')) {
+      return const Color(0xFF1EC8C8);
+    }
+    if (normalizado.contains('espera') || normalizado.contains('standby')) {
+      return const Color(0xFFD9822B);
+    }
+    return const Color(0xFFE55353);
+  }
 
   // Paleta de cores oficial do projeto
   static const Color bgDark = Color(0xFF0D0D0D);

@@ -45,7 +45,8 @@ O comando é idempotente e só funciona com PostgreSQL. Instala vistas de leitur
 para utilizadores pendentes, trabalhos, receção e histórico de etapas; triggers
 para atualizar `atualizado_em`; e funções para criar trabalhos, aprovar/rejeitar
 utilizadores pendentes, gerir permissões, marcar notificações e criar notas
-internas. As operações correspondentes da API usam essas funções no PostgreSQL;
+internas. Também garante as colunas de telemóvel e função/especialidade do
+colaborador. As operações correspondentes da API usam essas funções no PostgreSQL;
 com SQLite continuam a usar o ORM. Autenticação, validação, hashing de
 palavras-passe e armazenamento de ficheiros permanecem na aplicação.
 
@@ -57,6 +58,18 @@ CORS_ALLOWED_ORIGINS=http://127.0.0.1:7357,http://localhost:7357
 
 O Flutter usa `http://127.0.0.1:8000/api/v1/` por omissão. Se o servidor Flutter
 usar outra origem, atualiza `CORS_ALLOWED_ORIGINS` com essa origem exata.
+
+Na aplicação mobile, executa `flutter run` dentro de `mobile`. O emulador
+Android liga ao servidor do computador através de `10.0.2.2`; num dispositivo
+físico, define `API_BASE_URL` para o endereço LAN do computador, por exemplo:
+
+```powershell
+flutter run --dart-define=API_BASE_URL=http://192.168.1.20:8000/api/v1/
+```
+
+Nesse caso, inclui também o endereço do dispositivo/servidor em
+`DJANGO_ALLOWED_HOSTS`. O manifesto Android de debug permite HTTP para
+desenvolvimento local; utiliza HTTPS em builds de produção.
 
 Mantém `DATABASE_URL` vazio nestes passos para preparar a base SQLite local. Depois, abre <http://127.0.0.1:8000/> para ver a página de boas-vindas e <http://127.0.0.1:8000/login/> para iniciar sessão. O painel está em <http://127.0.0.1:8000/dashboard/>, <http://127.0.0.1:8000/trabalhos/> permite consultar trabalhos, <http://127.0.0.1:8000/rececao-trabalhos/> a receção, <http://127.0.0.1:8000/historico/> o histórico, <http://127.0.0.1:8000/clientes/> os clientes, <http://127.0.0.1:8000/colaboradores/> a equipa, <http://127.0.0.1:8000/aceitar-utilizadores/> os pedidos de conta, <http://127.0.0.1:8000/notificacoes/> as notificações, <http://127.0.0.1:8000/permissoes/> os acessos delegados, <http://127.0.0.1:8000/configuracao-etapas/> a configuração das etapas e <http://127.0.0.1:8000/perfil/> o perfil do administrador. A administração Django está em <http://127.0.0.1:8000/admin/>.
 
@@ -80,8 +93,11 @@ A API REST está versionada em `/api/v1/` e usa JWT com a tabela `utilizador` ex
 - `POST /api/v1/auth/token/refresh/` recebe um `refresh` e devolve um novo `access`.
 - `GET /api/v1/auth/me/` devolve a conta autenticada e o perfil detetado.
 - `GET` e `PATCH /api/v1/admin/perfil/` consultam ou atualizam o nome e o e-mail do administrador autenticado; `POST /api/v1/admin/perfil/alterar-palavra-passe/` altera a palavra-passe após validar a atual e confirmar a nova.
-- `GET /api/v1/clientes/` lista clientes apenas para administradores, sem expor moradas nem permitir escrita.
-- `GET /api/v1/colaboradores/` lista colaboradores e permissões delegadas apenas para administradores.
+- `GET /api/v1/admin/administradores/` lista as contas administrativas registadas para administradores e colaboradores com a capacidade `gerir_administradores`.
+- `GET` e `POST /api/v1/clientes/` listam ou criam clientes; `GET` e `PATCH /api/v1/clientes/{id}/` consultam ou atualizam um cliente. A gestão exige `gerir_clientes`; `criar_trabalhos` recebe apenas os nomes e identificadores de clientes para os selecionar num trabalho.
+- `GET` e `POST /api/v1/colaboradores/` listam ou criam colaboradores; a criação exige `gerir_colaboradores` e devolve um convite de utilização única. `GET` e `PATCH /api/v1/colaboradores/{id}/` consultam ou atualizam dados, estado e permissões. A capacidade `gerir_administradores` permite consultar dados mínimos dos colaboradores e alterar apenas as suas permissões; `criar_trabalhos` recebe apenas os nomes e identificadores necessários para selecionar o médico responsável.
+- As capacidades delegadas (`criar_trabalhos`, `gerir_trabalhos`, `historico_equipa`, `gerir_clientes`, `gerir_colaboradores`, `aceitar_utilizadores`, `gerir_notificacoes`, `gerir_administradores` e `configurar_etapas`) são guardadas na tabela `permissao_colaborador` e verificadas também pela API. `rececao_trabalhos` continua a controlar a fila de receção.
+- `GET` e `POST /api/v1/convites/colaborador/` validam um convite e definem a palavra-passe da conta. O convite expira após sete dias e só pode ser utilizado uma vez. Sem serviço de e-mail configurado, o administrador deve copiar e enviar o link apresentado após a criação.
 - `GET /api/v1/utilizadores/pendentes/` lista contas inativas com um perfil Cliente ou Colaborador também inativo; `POST /api/v1/utilizadores/{id}/aprovar/` ativa a conta e o respetivo perfil; `DELETE /api/v1/utilizadores/{id}/rejeitar/` elimina um pedido pendente.
 - `GET /api/v1/notificacoes/` lista notificações da conta autenticada; `POST /api/v1/notificacoes/{id}/ler/` marca uma notificação própria como lida.
 - `GET /api/v1/tipos-trabalho/` lista os tipos de trabalho; `GET` e `POST /api/v1/tipos-trabalho/{id}/etapas/` consultam ou acrescentam etapas ao modelo do tipo; `PATCH /api/v1/etapas-template/{id}/` altera o nome, a ordem ou o estado ativo de uma etapa. Estas operações só estão disponíveis para administradores.
