@@ -188,8 +188,8 @@ class AdminApi {
           'materials': materiais,
           'tooth_numbers': dentes,
           'consultation_date': dataConsulta?.toIso8601String().split('T').first,
-          'notes': notas,
-          'shade': cor,
+          'notes': notas ?? '',
+          'shade': cor ?? '',
         }),
       ),
     );
@@ -286,13 +286,42 @@ class AdminApi {
       throw const AuthApiException('A API devolveu uma resposta inválida.');
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      final detail = body is Map<String, dynamic> ? body['detail'] : null;
-      throw AuthApiException(
-        detail is String
-            ? detail
-            : 'A API recusou o pedido (${response.statusCode}).',
-      );
+      throw AuthApiException(_mensagemErroApi(body, response.statusCode));
     }
     return body;
   }
+}
+
+String _mensagemErroApi(Object? body, int statusCode) {
+  if (body is Map<String, dynamic>) {
+    final detail = body['detail'];
+    if (detail is String && detail.isNotEmpty) return detail;
+
+    final errors = body.entries
+        .map((entry) {
+          final message = _descricaoErro(entry.value);
+          return message.isEmpty ? '' : '${entry.key}: $message';
+        })
+        .where((message) => message.isNotEmpty)
+        .join('; ');
+    if (errors.isNotEmpty) return errors;
+  }
+  return 'A API recusou o pedido ($statusCode).';
+}
+
+String _descricaoErro(Object? error) {
+  if (error is String) return error;
+  if (error is List) {
+    return error
+        .map(_descricaoErro)
+        .where((item) => item.isNotEmpty)
+        .join(', ');
+  }
+  if (error is Map) {
+    return error.entries
+        .map((entry) => '${entry.key}: ${_descricaoErro(entry.value)}')
+        .where((item) => !item.endsWith(': '))
+        .join(', ');
+  }
+  return error?.toString() ?? '';
 }

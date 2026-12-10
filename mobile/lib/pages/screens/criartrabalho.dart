@@ -557,7 +557,7 @@ class _CriarTrabalhoAdminPageState extends State<CriarTrabalhoAdminPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text(
-          'Materiais necessários *',
+          'Materiais necessários (opcional)',
           style: TextStyle(
             color: Colors.white70,
             fontSize: 12,
@@ -924,15 +924,6 @@ class _CriarTrabalhoAdminPageState extends State<CriarTrabalhoAdminPage> {
       );
       return;
     }
-    if (_materiaisList.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Adiciona pelo menos um material antes de submeter.'),
-        ),
-      );
-      return;
-    }
-
     if (_clienteSelecionado == null || _tipoTrabalhoSelecionado == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Seleciona um cliente e um tipo válido.')),
@@ -960,6 +951,14 @@ class _CriarTrabalhoAdminPageState extends State<CriarTrabalhoAdminPage> {
       _aSubmeter = true;
       _erro = null;
     });
+    final materiais = [..._materiaisList];
+    final materialEscrito = _materialController.text.trim();
+    if (materialEscrito.isNotEmpty &&
+        !materiais.any(
+          (material) => material.toLowerCase() == materialEscrito.toLowerCase(),
+        )) {
+      materiais.add(materialEscrito);
+    }
     try {
       await _api.criarTrabalho(
         clienteId: _clienteSelecionado!,
@@ -968,7 +967,7 @@ class _CriarTrabalhoAdminPageState extends State<CriarTrabalhoAdminPage> {
         sexo: 'outro',
         tipoTrabalho: _tipoTrabalhoSelecionado!,
         natureza: _fluxo,
-        materiais: List.of(_materiaisList),
+        materiais: materiais,
         dentes: List.of(_dentesSelecionados),
         dataConsulta: dataConsulta,
         notas: _notasController.text.trim().isEmpty
