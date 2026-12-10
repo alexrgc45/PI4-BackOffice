@@ -1,21 +1,21 @@
 :root {
     color-scheme: dark;
-    --page: #101011;
-    --panel: #171718;
-    --panel-raised: #1d1d1e;
-    --panel-soft: #222223;
-    --line: #303031;
-    --line-strong: #3a3937;
+    --page: #080d1b;
+    --panel: #10172a;
+    --panel-raised: #161f34;
+    --panel-soft: #1c2740;
+    --line: #29354d;
+    --line-strong: #394760;
     --text: #f3f1ec;
     --muted: #9c9b98;
     --text-soft: #c9c6bf;
     --text-faint: #777672;
-    --field: #191919;
-    --sidebar: #141414;
-    --topbar-bg: rgb(16 16 17 / 88%);
-    --table-border: #29292a;
+    --field: #0c1427;
+    --sidebar: #050a17;
+    --topbar-bg: rgb(8 13 27 / 88%);
+    --table-border: #222e45;
     --table-hover: rgb(255 255 255 / 2%);
-    --visual-base: #171718;
+    --visual-base: #10172a;
     --visual-glow: rgb(211 177 91 / 14%);
     --visual-shade: rgb(0 0 0 / 18%);
     --gold: #d3b15b;
@@ -565,21 +565,21 @@ input:focus-visible {
 }
 
 body.admin-page {
-    --sidebar-width: 25.5rem;
-    --page: #0d1530;
-    --panel: #111936;
-    --panel-raised: #151d3b;
-    --panel-soft: #1a2344;
-    --line: #242d4b;
-    --line-strong: #303a5d;
+    --sidebar-width: clamp(12rem, 25.2vw, 25.5rem);
+    --page: #070d1d;
+    --panel: #0d162b;
+    --panel-raised: #131d35;
+    --panel-soft: #192541;
+    --line: #25324b;
+    --line-strong: #34425f;
     --text: #f5f3e9;
     --muted: #8f96ac;
     --text-soft: #cbd0df;
     --text-faint: #737d9b;
-    --field: #121932;
-    --sidebar: #080d1f;
-    --topbar-bg: #0b1128;
-    --table-border: #202947;
+    --field: #0b1429;
+    --sidebar: #050a16;
+    --topbar-bg: rgb(7 13 29 / 94%);
+    --table-border: #222f4a;
 }
 
 html[data-theme="light"] body.admin-page {
@@ -3886,12 +3886,13 @@ html[data-theme="light"] .creation-field input[type="date"] {
 }
 
 @media (max-width: 1100px) {
-    body.admin-page {
-        --sidebar-width: 19rem;
-    }
-
     .sidebar {
         width: var(--sidebar-width);
+    }
+
+    .sidebar-body {
+        padding-right: 1rem;
+        padding-left: 1rem;
     }
 
     .dashboard-grid {
@@ -3922,7 +3923,7 @@ html[data-theme="light"] .creation-field input[type="date"] {
     }
 
     body.admin-page {
-        --sidebar-width: 17rem;
+        --sidebar-width: clamp(12rem, 25.2vw, 17rem);
     }
 
     .sidebar-body {
@@ -6346,19 +6347,19 @@ body.clients-admin-page .admin-shell {
 }
 
 body.clients-admin-page .admin-main {
-    --page: #0c0c0e;
-    --panel: #171719;
-    --panel-raised: #1c1c1f;
-    --panel-soft: #252528;
-    --line: #2b2b2f;
-    --line-strong: #3a3a40;
+    --page: #080d1b;
+    --panel: #10172a;
+    --panel-raised: #161f34;
+    --panel-soft: #1c2740;
+    --line: #29354d;
+    --line-strong: #394760;
     --text: #f3f2ef;
     --muted: #929197;
     --text-soft: #c9c7c3;
     --text-faint: #6f6e74;
-    --field: #121214;
-    --topbar-bg: #0c0c0e;
-    --table-border: #29292d;
+    --field: #0c1427;
+    --topbar-bg: #080d1b;
+    --table-border: #222e45;
     background: var(--page);
 }
 
