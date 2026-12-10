@@ -472,6 +472,61 @@ function renderExecutionStages(stages, collaborators, hasActiveStage) {
     }
 }
 
+function updateWorkCompletionControl(stages) {
+    const control = document.querySelector("#execution-work-completion");
+    const button = document.querySelector("#execution-complete-work-button");
+    const message = document.querySelector("#execution-work-completion-message");
+    const normalize = (value) => String(value || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLocaleLowerCase("pt-PT");
+    const billingComplete = stages.some((stage) =>
+        normalize(stage.nome).includes("fatur")
+        && normalize(stage.estado) === "concluida"
+    );
+    const activeStagesComplete = stages.every((stage) =>
+        !stage.ativa || normalize(stage.estado) === "concluida"
+    );
+    const workState = normalize(executionData?.estado_trabalho);
+    const workAlreadyCompleted = ["concluido", "entregue"].includes(workState);
+
+    control.hidden = !hasCapability(currentUser, "gerir_trabalhos")
+        || !billingComplete
+        || workAlreadyCompleted;
+    button.disabled = !activeStagesComplete;
+    message.textContent = activeStagesComplete
+        ? "A faturação e todas as etapas ativas estão concluídas."
+        : "Conclui as restantes etapas ativas antes de finalizar o trabalho.";
+}
+
+async function finalizeWork() {
+    const button = document.querySelector("#execution-complete-work-button");
+    const status = document.querySelector("#execution-action-status");
+    if (button.disabled || !window.confirm(
+        "Confirmas a conclusão deste trabalho após a faturação?",
+    )) {
+        return;
+    }
+
+    button.disabled = true;
+    status.textContent = "A concluir trabalho…";
+    try {
+        const result = await apiRequest(
+            `/api/v1/trabalhos/${encodeURIComponent(workId)}/concluir/`,
+            { method: "POST", body: {} },
+        );
+        const work = await apiRequest(
+            `/api/v1/trabalhos/${encodeURIComponent(workId)}/`,
+        );
+        renderWork(work);
+        status.textContent = result.detail || "Trabalho concluído.";
+        await loadExecution();
+    } catch (error) {
+        status.textContent = error.message || "Não foi possível concluir o trabalho.";
+        button.disabled = false;
+    }
+}
+
 function renderExecutionHistory(history) {
     const list = document.querySelector("#execution-history-list");
     const entries = Array.isArray(history) ? history : [];
@@ -742,6 +797,7 @@ async function loadExecution() {
             : [];
         renderExecutionStage(execution.etapa_atual, stages, availableTemplates);
         renderExecutionStages(stages, execution.colaboradores || [], Boolean(execution.etapa_atual));
+        updateWorkCompletionControl(stages);
         renderWorkStages(stages);
         renderExecutionHistory(execution.historico);
         renderWorkHistory(execution.atividade);
@@ -1323,6 +1379,10 @@ document.querySelector("#work-content-file-button").addEventListener("click", ()
 document.querySelector("#work-content-file-input").addEventListener("change", updateSelectedFiles);
 document.querySelector("#work-content-upload-button").addEventListener("click", uploadWorkContentFiles);
 document.querySelector("#execution-stage-list").addEventListener("click", handleStageAction);
+document.querySelector("#execution-complete-work-button").addEventListener(
+    "click",
+    finalizeWork,
+);
 document.querySelector("#execution-start-stage-button").addEventListener("click", () => {
     openExecutionDialog("iniciar", null);
 });

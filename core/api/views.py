@@ -1907,7 +1907,7 @@ class TrabalhoExecucaoEtapaView(APIView):
             work.estado = "em_progresso"
             work.justificacao_standby = None
             work.data_finalizacao = None
-        elif any(is_billing_stage(stage) for stage in stages):
+        elif any(stage.ativa and is_billing_stage(stage) for stage in stages):
             work.estado = "em_progresso"
             work.justificacao_standby = None
             work.data_finalizacao = None

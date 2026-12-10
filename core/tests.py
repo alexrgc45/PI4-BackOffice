@@ -102,6 +102,7 @@ class DashboardTests(TestCase):
         self.assertContains(response, "Execução")
         self.assertContains(response, 'id="work-tab-data"')
         self.assertContains(response, 'aria-controls="work-panel-data"')
+        self.assertContains(response, 'id="execution-complete-work-button"')
         self.assertContains(response, 'id="work-tab-items"')
         self.assertContains(response, 'id="work-panel-items"')
         self.assertContains(response, 'id="work-items-list"')
@@ -1591,6 +1592,79 @@ class WorkAccessApiTests(TransactionTestCase):
             ),
             ["encaminhado"],
         )
+
+    def test_completing_billing_stage_keeps_work_open_until_admin_finalizes(self):
+        billing_template = self.create_template_stage("Faturação", 1)
+        billing_stage = self.create_work_stage(
+            self.client_work,
+            billing_template,
+            "Faturação",
+            1,
+            state="em_progresso",
+        )
+        self.api.force_authenticate(user=self.admin)
+        stage_response = self.api.post(
+            f"/api/v1/trabalhos/{self.client_work.pk}/execucao/etapa/",
+            {"acao": "concluir", "etapa_id": billing_stage.pk},
+            format="json",
+        )
+        self.assertEqual(stage_response.status_code, 200)
+        self.client_work.refresh_from_db()
+        self.assertEqual(self.client_work.estado, "em_progresso")
+        self.assertIsNone(self.client_work.data_finalizacao)
+
+        response = self.api.post(
+            f"/api/v1/trabalhos/{self.client_work.pk}/concluir/",
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["estado"], "Concluído")
+        self.client_work.refresh_from_db()
+        self.assertEqual(self.client_work.estado, "concluido")
+        self.assertIsNotNone(self.client_work.data_finalizacao)
+        self.assertTrue(
+            Auditoria.objects.filter(
+                trabalho=self.client_work,
+                entidade="trabalho",
+                detalhes__acao="trabalho_concluido",
+            ).exists()
+        )
+
+    def test_work_cannot_be_finalized_before_billing_or_other_active_stages(self):
+        billing_template = self.create_template_stage("Faturação", 1)
+        other_template = self.create_template_stage("Acabamento", 2)
+        billing_stage = self.create_work_stage(
+            self.client_work,
+            billing_template,
+            "Faturação",
+            1,
+            state="pendente",
+        )
+        other_stage = self.create_work_stage(
+            self.client_work,
+            other_template,
+            "Acabamento",
+            2,
+            state="pendente",
+        )
+        self.api.force_authenticate(user=self.admin)
+        url = f"/api/v1/trabalhos/{self.client_work.pk}/concluir/"
+
+        response = self.api.post(url, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Faturação", response.data["detail"])
+
+        billing_stage.estado = "concluida"
+        billing_stage.save(update_fields=("estado",))
+        response = self.api.post(url, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("todas as etapas ativas", response.data["detail"])
+
+        other_stage.estado = "concluida"
+        other_stage.save(update_fields=("estado",))
+        response = self.api.post(url, format="json")
+        self.assertEqual(response.status_code, 200)
 
     def test_standby_and_reopen_keep_stage_open_without_responsible(self):
         template = self.create_template_stage("Polimento", 1)

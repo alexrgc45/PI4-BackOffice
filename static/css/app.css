@@ -2616,6 +2616,25 @@ html[data-theme="light"] .creation-field input[type="date"] {
     flex-wrap: wrap;
 }
 
+.execution-work-completion {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin-top: 0.75rem;
+}
+
+.execution-work-completion[hidden] {
+    display: none;
+}
+
+.execution-work-completion p {
+    flex: 1 1 14rem;
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.65rem;
+}
+
 .execution-stage-assignee,
 .execution-dialog-field select,
 .execution-dialog-field input,
