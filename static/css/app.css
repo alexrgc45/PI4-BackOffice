@@ -3200,6 +3200,107 @@ html[data-theme="light"] .creation-field input[type="date"] {
     margin: 0;
 }
 
+#flow-list-view[hidden],
+#flow-kanban-view[hidden] {
+    display: none !important;
+}
+
+.flow-kanban-wrap {
+    overflow-x: auto;
+    padding: 0.8rem;
+}
+
+.flow-kanban-board {
+    display: grid;
+    grid-auto-columns: minmax(12rem, 15rem);
+    grid-auto-flow: column;
+    gap: 0.75rem;
+    min-width: max-content;
+}
+
+.flow-kanban-column {
+    display: flex;
+    min-height: 12rem;
+    flex-direction: column;
+    gap: 0.65rem;
+    padding: 0.7rem;
+    border: 1px solid var(--line);
+    border-radius: 0.75rem;
+    background: var(--panel);
+}
+
+.flow-kanban-column-header {
+    display: flex;
+    min-height: 2rem;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--line);
+}
+
+.flow-kanban-column-header h3 {
+    margin: 0;
+    color: var(--text);
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+
+.flow-kanban-count {
+    display: grid;
+    min-width: 1.5rem;
+    min-height: 1.5rem;
+    place-items: center;
+    border: 1px solid rgb(211 177 91 / 35%);
+    border-radius: 50%;
+    color: var(--gold-bright);
+    font-size: 0.65rem;
+    font-weight: 700;
+}
+
+.flow-kanban-cards {
+    display: grid;
+    align-content: start;
+    gap: 0.55rem;
+}
+
+.flow-kanban-card {
+    display: grid;
+    gap: 0.25rem;
+    padding: 0.65rem;
+    border: 1px solid var(--line);
+    border-radius: 0.55rem;
+    background: var(--panel-raised);
+}
+
+.flow-kanban-code {
+    color: var(--gold-bright);
+    font-size: 0.62rem;
+    font-weight: 700;
+}
+
+.flow-kanban-card strong {
+    color: var(--text);
+    font-size: 0.75rem;
+}
+
+.flow-kanban-card p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.68rem;
+}
+
+.flow-kanban-detail,
+.flow-kanban-empty {
+    color: var(--text-faint);
+    font-size: 0.62rem;
+}
+
+.flow-kanban-empty {
+    margin: 0;
+    padding: 0.5rem 0;
+}
+
 .flow-table thead th {
     padding-top: 0.65rem;
     padding-bottom: 0.55rem;

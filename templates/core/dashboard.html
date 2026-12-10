@@ -79,14 +79,14 @@
             <div class="panel-heading flow-heading">
                 <div>
                     <h2 id="flow-heading">Fluxo de pedidos</h2>
-                    <p>Arraste os trabalhos para atualizar o estado</p>
+                    <p>Acompanhe os trabalhos por estado</p>
                 </div>
-                <div class="view-switch" aria-label="Modo de apresentação">
-                    <button class="view-switch-button active" type="button">Lista</button>
-                    <button class="view-switch-button" type="button" disabled>Kanban</button>
+                <div class="view-switch" role="group" aria-label="Modo de apresentação">
+                    <button class="view-switch-button active" type="button" data-flow-view="list" aria-pressed="true">Lista</button>
+                    <button class="view-switch-button" type="button" data-flow-view="kanban" aria-pressed="false">Kanban</button>
                 </div>
             </div>
-            <div class="table-responsive flow-table-wrap">
+            <div class="table-responsive flow-table-wrap" id="flow-list-view">
                 <table class="table work-table flow-table">
                     <thead>
                         <tr>
@@ -102,6 +102,9 @@
                         <tr><td class="table-placeholder" colspan="5">A carregar trabalhos…</td></tr>
                     </tbody>
                 </table>
+            </div>
+            <div class="flow-kanban-wrap" id="flow-kanban-view" aria-label="Pedidos por estado" hidden>
+                <div class="flow-kanban-board" id="flow-kanban-board"></div>
             </div>
         </section>
     </div>

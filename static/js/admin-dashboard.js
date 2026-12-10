@@ -3,17 +3,111 @@ import { createCell, formatDate, statusTone } from "./admin-ui.js";
 
 const priorityList = document.querySelector("#priority-list");
 const flowRows = document.querySelector("#flow-rows");
+const flowKanbanBoard = document.querySelector("#flow-kanban-board");
+const flowListView = document.querySelector("#flow-list-view");
+const flowKanbanView = document.querySelector("#flow-kanban-view");
+const flowViewButtons = [...document.querySelectorAll("[data-flow-view]")];
 const dashboardStatus = document.querySelector("#dashboard-status");
 const logoutButton = document.querySelector("#logout-button");
 const completedStates = new Set(["Concluído", "Entregue"]);
+const kanbanStates = [
+    "Em Avaliação",
+    "Por Iniciar",
+    "Em Processamento",
+    "Em Espera",
+    "Em Prova",
+    "Concluído",
+    "Entregue",
+];
 
 logoutButton.addEventListener("click", () => {
     clearSession();
     window.location.replace("/");
 });
 
+function setFlowView(view) {
+    const showList = view === "list";
+    flowListView.hidden = !showList;
+    flowKanbanView.hidden = showList;
+
+    flowViewButtons.forEach((button) => {
+        const isActive = button.dataset.flowView === view;
+        button.classList.toggle("active", isActive);
+        button.setAttribute("aria-pressed", String(isActive));
+    });
+}
+
+flowViewButtons.forEach((button) => {
+    button.addEventListener("click", () => setFlowView(button.dataset.flowView));
+});
+
 function setMetric(id, value) {
     document.querySelector(`#${id}`).textContent = String(value);
+}
+
+function renderKanban(works) {
+    const worksByState = new Map(kanbanStates.map((state) => [state, []]));
+    for (const work of works) {
+        const state = work.estado || "Sem estado";
+        if (!worksByState.has(state)) {
+            worksByState.set(state, []);
+        }
+        worksByState.get(state).push(work);
+    }
+
+    const board = document.createDocumentFragment();
+    [...worksByState.entries()].forEach(([state, stateWorks], index) => {
+        const column = document.createElement("section");
+        column.className = "flow-kanban-column";
+        column.setAttribute("aria-label", `${state}: ${stateWorks.length}`);
+
+        const header = document.createElement("div");
+        header.className = "flow-kanban-column-header";
+        const title = document.createElement("h3");
+        title.textContent = `${index + 1}. ${state}`;
+        const count = document.createElement("span");
+        count.className = "flow-kanban-count";
+        count.textContent = String(stateWorks.length);
+        header.append(title, count);
+        column.append(header);
+
+        const cards = document.createElement("div");
+        cards.className = "flow-kanban-cards";
+        if (stateWorks.length === 0) {
+            const empty = document.createElement("p");
+            empty.className = "flow-kanban-empty";
+            empty.textContent = "Sem trabalhos";
+            cards.append(empty);
+        } else {
+            stateWorks.forEach((work) => {
+                const card = document.createElement("article");
+                card.className = "flow-kanban-card";
+
+                const code = document.createElement("span");
+                code.className = "flow-kanban-code";
+                code.textContent = `#${work.id}`;
+
+                const patient = document.createElement("strong");
+                patient.textContent = work.paciente_nome || "Paciente";
+
+                const type = document.createElement("p");
+                type.textContent = work.tipo_trabalho_nome || work.natureza || "Trabalho";
+
+                const detail = document.createElement("span");
+                detail.className = "flow-kanban-detail";
+                detail.textContent = work.data_limite
+                    ? formatDate(work.data_limite)
+                    : work.medico_nome || "Por definir";
+
+                card.append(code, patient, type, detail);
+                cards.append(card);
+            });
+        }
+        column.append(cards);
+        board.append(column);
+    });
+
+    flowKanbanBoard.replaceChildren(board);
 }
 
 function renderWorks(works) {
@@ -67,6 +161,7 @@ function renderWorks(works) {
     }
 
     flowRows.replaceChildren();
+    renderKanban(orderedWorks);
     if (orderedWorks.length === 0) {
         const row = document.createElement("tr");
         const cell = createCell("Não há trabalhos ativos.", "table-placeholder");
@@ -153,6 +248,7 @@ async function loadDashboard() {
         dashboardStatus.classList.add("dashboard-status-error");
         priorityList.replaceChildren();
         flowRows.replaceChildren();
+        flowKanbanBoard.replaceChildren();
     }
 }
 

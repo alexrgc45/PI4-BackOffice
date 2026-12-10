@@ -82,6 +82,9 @@ class DashboardTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Visão geral")
         self.assertContains(response, "/static/js/admin-dashboard.js")
+        self.assertContains(response, 'data-flow-view="list" aria-pressed="true"')
+        self.assertContains(response, 'data-flow-view="kanban" aria-pressed="false"')
+        self.assertContains(response, 'id="flow-kanban-view"')
 
     def test_admin_work_list_loads(self):
         response = self.client.get("/trabalhos/")
