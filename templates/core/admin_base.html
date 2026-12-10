@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block body_class %}admin-page{% endblock %}
 
@@ -7,93 +8,141 @@
     <aside class="sidebar" aria-labelledby="sidebar-title">
         <div class="sidebar-body">
             <a class="brand-lockup sidebar-brand" href="{% url 'core:dashboard' %}" aria-label="Página inicial">
-                <span class="brand-monogram" aria-hidden="true">CD</span>
-                <span class="brand-name">CATARINA<br>DOMINGOS</span>
+                <img class="sidebar-brand-logo" src="{% static 'images/logo-protese-dentaria.png' %}" alt="">
+                <span class="sidebar-brand-copy">
+                    <span class="sidebar-brand-name">CATARINA<br>DOMINGOS</span>
+                    <span class="sidebar-brand-subtitle">LABORATÓRIO · PRÓTESE DENTÁRIA</span>
+                </span>
             </a>
 
-            <p class="sidebar-label" id="sidebar-title">ADMINISTRAÇÃO</p>
+            <div class="sidebar-role" id="sidebar-title">
+                <svg class="sidebar-role-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+                     aria-hidden="true" focusable="false">
+                    <circle cx="12" cy="12" r="3"></circle>
+                    <path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"></path>
+                </svg>
+                <span>ADMINISTRADORA</span>
+            </div>
             <nav class="sidebar-nav" aria-label="Navegação principal">
                 <a class="sidebar-link{% if active_page == 'dashboard' %} active{% endif %}"
                    data-admin-only
                    href="{% url 'core:dashboard' %}"
                    {% if active_page == 'dashboard' %}aria-current="page"{% endif %}>
-                    <span class="nav-mark" aria-hidden="true">01</span>
+                    <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+                         aria-hidden="true" focusable="false">
+                        <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                        <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                        <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+                        <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+                    </svg>
                     <span>Visão geral</span>
                 </a>
                 <a class="sidebar-link{% if active_page == 'works' %} active{% endif %}"
                    href="{% url 'core:work_list' %}"
                    {% if active_page == 'works' %}aria-current="page"{% endif %}>
-                    <span class="nav-mark" aria-hidden="true">02</span>
+                    <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+                         aria-hidden="true" focusable="false">
+                        <rect x="4" y="3" width="16" height="18" rx="2"></rect>
+                        <path d="M9 3V2h6v1m-7 6h8m-8 4h8m-8 4h5"></path>
+                    </svg>
                     <span>Trabalhos</span>
-                </a>
-                <a class="sidebar-link{% if active_page == 'create_work' %} active{% endif %}"
-                   data-admin-only
-                   href="{% url 'core:create_work' %}"
-                   {% if active_page == 'create_work' %}aria-current="page"{% endif %}>
-                    <span class="nav-mark" aria-hidden="true">03</span>
-                    <span>Criar trabalho</span>
                 </a>
                 <a class="sidebar-link{% if active_page == 'reception' %} active{% endif %}"
                    data-reception-link
                    href="{% url 'core:reception_work_list' %}"
                    {% if active_page == 'reception' %}aria-current="page"{% endif %}>
-                    <span class="nav-mark" aria-hidden="true">04</span>
+                    <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+                         aria-hidden="true" focusable="false">
+                        <path d="M4 4h16v16H4z"></path>
+                        <path d="M4 13h4l2 3h4l2-3h4"></path>
+                    </svg>
                     <span>Receção de trabalhos</span>
                 </a>
                 <a class="sidebar-link{% if active_page == 'history' %} active{% endif %}"
                    data-admin-only
                    href="{% url 'core:history' %}"
                    {% if active_page == 'history' %}aria-current="page"{% endif %}>
-                    <span class="nav-mark" aria-hidden="true">05</span>
+                    <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+                         aria-hidden="true" focusable="false">
+                        <circle cx="12" cy="12" r="9"></circle>
+                        <path d="M12 7v5l3 2"></path>
+                    </svg>
                     <span>Histórico</span>
                 </a>
                 <a class="sidebar-link{% if active_page == 'clients' %} active{% endif %}"
                    data-admin-only
                    href="{% url 'core:client_list' %}"
                    {% if active_page == 'clients' %}aria-current="page"{% endif %}>
-                    <span class="nav-mark" aria-hidden="true">06</span>
+                    <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+                         aria-hidden="true" focusable="false">
+                        <circle cx="9" cy="8" r="3"></circle>
+                        <path d="M3 20v-1a6 6 0 0 1 12 0v1m2-12a3 3 0 1 1 0 6m1 2a4 4 0 0 1 3 4v1"></path>
+                    </svg>
                     <span>Clientes</span>
                 </a>
                 <a class="sidebar-link{% if active_page == 'collaborators' %} active{% endif %}"
                    data-admin-only
                    href="{% url 'core:collaborator_list' %}"
                    {% if active_page == 'collaborators' %}aria-current="page"{% endif %}>
-                    <span class="nav-mark" aria-hidden="true">07</span>
+                    <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+                         aria-hidden="true" focusable="false">
+                        <circle cx="9" cy="8" r="3"></circle>
+                        <circle cx="17" cy="9" r="2"></circle>
+                        <path d="M3 20v-1a6 6 0 0 1 12 0v1m2-5a4 4 0 0 1 4 4v1"></path>
+                    </svg>
                     <span>Colaboradores</span>
                 </a>
                 <a class="sidebar-link{% if active_page == 'pending_users' %} active{% endif %}"
                    data-admin-only
                    href="{% url 'core:pending_user_list' %}"
                    {% if active_page == 'pending_users' %}aria-current="page"{% endif %}>
-                    <span class="nav-mark" aria-hidden="true">08</span>
+                    <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+                         aria-hidden="true" focusable="false">
+                        <circle cx="9" cy="8" r="3"></circle>
+                        <path d="M3 20v-1a6 6 0 0 1 12 0v1m3-8 2 2 4-4"></path>
+                    </svg>
                     <span>Aceitar utilizadores</span>
                 </a>
                 <a class="sidebar-link{% if active_page == 'notifications' %} active{% endif %}"
                    data-admin-only
                    href="{% url 'core:notification_list' %}"
                    {% if active_page == 'notifications' %}aria-current="page"{% endif %}>
-                    <span class="nav-mark" aria-hidden="true">09</span>
+                    <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+                         aria-hidden="true" focusable="false">
+                        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 13h4"></path>
+                    </svg>
                     <span>Notificações</span>
-                </a>
-                <a class="sidebar-link{% if active_page == 'messages' %} active{% endif %}"
-                   data-admin-only
-                   href="{% url 'core:admin_messages' %}"
-                   {% if active_page == 'messages' %}aria-current="page"{% endif %}>
-                    <span class="nav-mark" aria-hidden="true">10</span>
-                    <span>Mensagens</span>
                 </a>
                 <a class="sidebar-link{% if active_page == 'permissions' %} active{% endif %}"
                    data-admin-only
                    href="{% url 'core:permission_list' %}"
                    {% if active_page == 'permissions' %}aria-current="page"{% endif %}>
-                    <span class="nav-mark" aria-hidden="true">11</span>
+                    <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+                         aria-hidden="true" focusable="false">
+                        <path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"></path>
+                        <path d="m9 12 2 2 4-4"></path>
+                    </svg>
                     <span>Permissões</span>
                 </a>
                 <a class="sidebar-link{% if active_page == 'stages' %} active{% endif %}"
                    data-admin-only
                    href="{% url 'core:stage_configuration' %}"
                    {% if active_page == 'stages' %}aria-current="page"{% endif %}>
-                    <span class="nav-mark" aria-hidden="true">12</span>
+                    <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+                         aria-hidden="true" focusable="false">
+                        <path d="M14.7 6.3a5 5 0 0 0-6.4 6.4L3 18l3 3 5.3-5.3a5 5 0 0 0 6.4-6.4L14 12l-2-2 2.7-3.7Z"></path>
+                    </svg>
                     <span>Configuração de etapas</span>
                 </a>
             </nav>
@@ -108,12 +157,26 @@
                     <span class="user-details">
                         <strong id="sidebar-name">Administrador</strong>
                         <span id="sidebar-email">A carregar perfil…</span>
-                        <span class="profile-link-hint">Ver perfil</span>
                     </span>
+                    <svg class="sidebar-profile-chevron" viewBox="0 0 24 24" fill="none"
+                         stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true" focusable="false">
+                        <path d="m9 18 6-6-6-6"></path>
+                    </svg>
                 </a>
                 <button class="sidebar-logout" id="logout-button" type="button">
-                    <span aria-hidden="true">↗</span> Terminar sessão
+                    <svg class="sidebar-logout-icon" viewBox="0 0 24 24" fill="none"
+                         stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true" focusable="false">
+                        <path d="M10 17l5-5-5-5m5 5H3"></path>
+                        <path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"></path>
+                    </svg>
+                    <span>Terminar sessão</span>
                 </button>
+                <p class="sidebar-attribution">
+                    <strong>ESTGV</strong>
+                    <span>TECNOLOGIAS E DESIGN DE MULTIMÉDIA — PI4</span>
+                </p>
             </div>
         </div>
     </aside>
