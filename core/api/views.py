@@ -1,6 +1,7 @@
 import hashlib
 import os
 import secrets
+import unicodedata
 import uuid
 from datetime import timedelta
 from urllib.parse import urlencode
@@ -116,6 +117,16 @@ COLLABORATOR_HIDDEN_WORK_STATES = (
     "concluido",
     "cancelado",
 )
+
+
+def is_billing_stage(stage):
+    normalized_name = (
+        unicodedata.normalize("NFKD", stage.nome)
+        .encode("ascii", "ignore")
+        .decode("ascii")
+        .casefold()
+    )
+    return "fatur" in normalized_name
 
 
 def staff_work_queryset(user):
@@ -1197,6 +1208,81 @@ class TrabalhoReabrirView(APIView):
         )
 
 
+class TrabalhoConcluirView(APIView):
+    permission_classes = (HasDelegatedPermission,)
+    permission_code = GERIR_TRABALHOS
+    completed_states = ("concluido", "Concluído", "Entregue")
+
+    def post(self, request, pk):
+        now = timezone.now()
+        with transaction.atomic():
+            work = get_object_or_404(
+                Trabalho.objects.select_for_update(),
+                pk=pk,
+            )
+            if work.estado in self.completed_states:
+                return Response(
+                    {"trabalho_id": work.pk, "estado": "Concluído"},
+                )
+
+            stages = list(
+                EtapaTrabalho.objects.select_for_update()
+                .filter(trabalho=work)
+                .order_by("ordem", "pk")
+            )
+            if not any(
+                is_billing_stage(stage) and stage.estado == "concluida"
+                for stage in stages
+            ):
+                raise ValidationError(
+                    {"detail": "Conclui a etapa Faturação antes de concluir o trabalho."}
+                )
+            if any(
+                stage.ativa and stage.estado != "concluida"
+                for stage in stages
+            ):
+                raise ValidationError(
+                    {"detail": "Conclui todas as etapas ativas antes de concluir o trabalho."}
+                )
+
+            previous_state = work.estado
+            work.estado = "concluido"
+            work.justificacao_standby = None
+            work.data_finalizacao = now
+            work.atualizado_em = now
+            work.save(
+                update_fields=(
+                    "estado",
+                    "justificacao_standby",
+                    "data_finalizacao",
+                    "atualizado_em",
+                )
+            )
+            Auditoria.objects.create(
+                utilizador=request.user,
+                trabalho=work,
+                origem="backoffice",
+                entidade="trabalho",
+                entidade_id=work.pk,
+                acao="atualizar",
+                detalhes={
+                    "acao": "trabalho_concluido",
+                    "estado_anterior": previous_state,
+                    "estado_novo": work.estado,
+                    "etapa": "Faturação",
+                },
+                data_hora=now,
+            )
+
+        return Response(
+            {
+                "trabalho_id": work.pk,
+                "estado": "Concluído",
+                "detail": "Trabalho concluído.",
+            }
+        )
+
+
 class TrabalhoExecucaoView(APIView):
     permission_classes = (IsLaboratoryStaff,)
     activity_states = {
@@ -1305,6 +1391,7 @@ class TrabalhoExecucaoView(APIView):
                     if details.get("etapa_seguinte_id")
                     else "Etapa concluída"
                 ),
+                "trabalho_concluido": "Trabalho concluído após faturação",
             }.get(action)
             detail_parts = []
 
@@ -1486,6 +1573,7 @@ class TrabalhoExecucaoView(APIView):
         )
         return Response(
             {
+                "estado_trabalho": trabalho.estado,
                 "etapa_atual": (
                     self.serialize_stage(etapa_atual, latest_records, active_records)
                     if etapa_atual is not None
@@ -1816,6 +1904,10 @@ class TrabalhoExecucaoEtapaView(APIView):
             )
             work.data_finalizacao = None
         elif any(stage.estado == "pendente" for stage in active_stages):
+            work.estado = "em_progresso"
+            work.justificacao_standby = None
+            work.data_finalizacao = None
+        elif any(is_billing_stage(stage) for stage in stages):
             work.estado = "em_progresso"
             work.justificacao_standby = None
             work.data_finalizacao = None

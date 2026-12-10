@@ -30,6 +30,7 @@ from .views import (
     TokenObtainView,
     TipoTrabalhoListView,
     TrabalhoCreateView,
+    TrabalhoConcluirView,
     TrabalhoConteudoClienteView,
     TrabalhoConteudoVisibilidadeView,
     TrabalhoExecucaoEtapaView,
@@ -57,6 +58,11 @@ urlpatterns = [
         "trabalhos/<int:pk>/reabrir/",
         TrabalhoReabrirView.as_view(),
         name="trabalho-reabrir",
+    ),
+    path(
+        "trabalhos/<int:pk>/concluir/",
+        TrabalhoConcluirView.as_view(),
+        name="trabalho-concluir",
     ),
     path(
         "trabalhos/<int:pk>/execucao/",
