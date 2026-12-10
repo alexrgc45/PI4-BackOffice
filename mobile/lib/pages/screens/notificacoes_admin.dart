@@ -1,7 +1,74 @@
 import 'package:material_ui/material_ui.dart';
 
-class NotificacoesAdminPage extends StatelessWidget {
+import '../route_names.dart';
+import '../services/admin_api.dart';
+import '../services/auth_api.dart';
+import '../services/cliente_api.dart';
+
+class NotificacoesAdminPage extends StatefulWidget {
   const NotificacoesAdminPage({super.key});
+
+  @override
+  State<NotificacoesAdminPage> createState() => _NotificacoesAdminPageState();
+}
+
+class _NotificacoesAdminPageState extends State<NotificacoesAdminPage> {
+  final AdminApi _api = AdminApi.instance;
+  List<Notificacao> _notificacoes = const [];
+  bool _aCarregar = true;
+  String? _erro;
+
+  @override
+  void initState() {
+    super.initState();
+    _carregar();
+  }
+
+  Future<void> _carregar() async {
+    setState(() {
+      _aCarregar = true;
+      _erro = null;
+    });
+    try {
+      final items = await _api.listarNotificacoes();
+      if (mounted) setState(() => _notificacoes = items);
+    } on AuthApiException catch (error) {
+      if (mounted) setState(() => _erro = error.message);
+    } finally {
+      if (mounted) setState(() => _aCarregar = false);
+    }
+  }
+
+  Future<void> _marcarTodasLidas() async {
+    try {
+      for (final item in _notificacoes.where((item) => !item.lida)) {
+        await _api.marcarNotificacaoLida(item.id);
+      }
+      await _carregar();
+    } on AuthApiException catch (error) {
+      if (mounted) {
+        setState(() => _erro = error.message);
+      }
+    }
+  }
+
+  Future<void> _abrirTrabalho(int? id) async {
+    if (id == null) return;
+    try {
+      final trabalho = await _api.obterTrabalho(id);
+      if (mounted) {
+        Navigator.of(context).pushNamed(
+          AppRouteNames.adminTrabalhoDetalhePath,
+          arguments: trabalho,
+        );
+      }
+    } on AuthApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    }
+  }
 
   // Paleta de cores oficial do projeto
   static const Color bgDark = Color(0xFF0D0D0D);
@@ -136,17 +203,17 @@ class NotificacoesAdminPage extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
             child: Row(
-              children: const [
-                Icon(Icons.lock_outline, size: 13, color: textGrey),
-                SizedBox(width: 6),
-                Text(
+              children: [
+                const Icon(Icons.lock_outline, size: 13, color: textGrey),
+                const SizedBox(width: 6),
+                const Text(
                   'Sessão autorizada',
                   style: TextStyle(color: textGrey, fontSize: 11),
                 ),
-                Spacer(),
+                const Spacer(),
                 Text(
-                  'Catarina Domingos',
-                  style: TextStyle(
+                  AuthApi.currentSession?.user.name ?? 'Administrador',
+                  style: const TextStyle(
                     color: Colors.white,
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
@@ -192,9 +259,9 @@ class NotificacoesAdminPage extends StatelessWidget {
         border: Border.all(color: borderDark),
       ),
       child: TextButton.icon(
-        onPressed: () {
-          // TODO: Marcar todas as notificações como lidas
-        },
+        onPressed: _notificacoes.any((item) => !item.lida)
+            ? _marcarTodasLidas
+            : null,
         style: TextButton.styleFrom(
           padding: const EdgeInsets.symmetric(vertical: 14),
           shape: RoundedRectangleBorder(
@@ -216,6 +283,7 @@ class NotificacoesAdminPage extends StatelessWidget {
 
   /// Secção da Lista de Notificações[cite: 8]
   Widget _buildNotificacoesListSection(BuildContext context) {
+    final porLer = _notificacoes.where((item) => !item.lida).length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -228,39 +296,56 @@ class NotificacoesAdminPage extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        const Text(
-          '6 por ler • 6 notificações sincronizadas',
-          style: TextStyle(color: textGrey, fontSize: 11),
+        Text(
+          '$porLer por ler • ${_notificacoes.length} notificações sincronizadas',
+          style: const TextStyle(color: textGrey, fontSize: 11),
         ),
         const SizedBox(height: 14),
-        _buildNotificacaoCard(
-          title: 'Pedido recebido',
-          subtitle: '#PT 2026-188 • Sofia Mendes • Em Avaliação',
-          meta: 'Sistema • 11/10/2026, 11:20:00',
-          statusText: 'EM AVALIAÇÃO',
-          statusColor: const Color(0xFF1EC8C8),
-          onOpenTrabalho: () {
-            // TODO: Navegar para detalhes do trabalho PT 2026-188
-          },
-        ),
-        const SizedBox(height: 12),
-        _buildNotificacaoCard(
-          title: 'Prova clínica preparada',
-          subtitle: '#PT 2026-179 • João Ferreira • Em Prova',
-          meta: 'Ana Rodrigues • 10/10/2026, 15:48:00',
-          statusText: 'EM PROVA',
-          statusColor: const Color(0xFFD9822B),
-          onOpenTrabalho: () {},
-        ),
-        const SizedBox(height: 12),
-        _buildNotificacaoCard(
-          title: 'Trabalho colocado em standby',
-          subtitle: '#PT 2026-172 • António Vale • Modelos em gesso',
-          meta: 'Miguel Duarte • 10/10/2026, 14:22:00',
-          statusText: 'EM ESPERA',
-          statusColor: const Color(0xFF1EC8C8),
-          onOpenTrabalho: () {},
-        ),
+        if (_erro != null)
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _erro!,
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+              ),
+              IconButton(
+                onPressed: _carregar,
+                icon: const Icon(Icons.refresh, color: goldPrimary),
+              ),
+            ],
+          )
+        else if (_aCarregar)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(20),
+              child: CircularProgressIndicator(color: goldPrimary),
+            ),
+          )
+        else if (_notificacoes.isEmpty)
+          const Text(
+            'Não existem notificações.',
+            style: TextStyle(color: textGrey, fontSize: 12),
+          )
+        else
+          ..._notificacoes.map(
+            (notificacao) => Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _buildNotificacaoCard(
+                title: notificacao.titulo,
+                subtitle: notificacao.conteudo,
+                meta:
+                    notificacao.criadaEm?.toLocal().toString() ??
+                    'Data indisponível',
+                statusText: notificacao.lida ? 'LIDA' : 'NOVA',
+                statusColor: notificacao.lida
+                    ? textGrey
+                    : const Color(0xFF1EC8C8),
+                onOpenTrabalho: () => _abrirTrabalho(notificacao.trabalhoId),
+              ),
+            ),
+          ),
       ],
     );
   }

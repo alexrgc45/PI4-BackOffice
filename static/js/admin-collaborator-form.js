@@ -1,4 +1,5 @@
 import { apiRequest, clearSession } from "./api.js";
+import { configureStaffArea, hasCapability } from "./staff-area.js?v=20261210-0001";
 
 const form = document.querySelector("#collaborator-edit-form");
 const collaboratorId = form.dataset.collaboratorId;
@@ -53,12 +54,13 @@ form.addEventListener("submit", async (event) => {
 async function loadCollaborator() {
     try {
         const user = await apiRequest("/api/v1/auth/me/");
-        if (user.perfil !== "administrador") {
+        if (!hasCapability(user, "gerir_colaboradores")) {
             clearSession();
             window.location.replace("/");
             return;
         }
 
+        configureStaffArea(user);
         document.querySelector("#sidebar-email").textContent = user.email;
         setStatus("A carregar dados do colaborador…");
         const collaborator = await apiRequest(

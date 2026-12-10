@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:ficha7_app/pages/services/api_config.dart';
 import 'package:http/http.dart' as http;
 
 class AuthApiException implements Exception {
@@ -18,12 +19,14 @@ class AuthenticatedUser {
     required this.email,
     required this.profile,
     required this.permissions,
+    this.name,
   });
 
   final int id;
   final String email;
   final String? profile;
   final List<String> permissions;
+  final String? name;
 }
 
 class AuthSession {
@@ -41,15 +44,7 @@ class AuthSession {
 class AuthApi {
   AuthApi({http.Client? client, Uri? baseUri})
     : _client = client ?? http.Client(),
-      _baseUri = _withTrailingSlash(
-        baseUri ??
-            Uri.parse(
-              const String.fromEnvironment(
-                'API_BASE_URL',
-                defaultValue: 'http://127.0.0.1:8000/api/v1/',
-              ),
-            ),
-      );
+      _baseUri = baseUri ?? ApiConfig.baseUri;
 
   static final AuthApi instance = AuthApi();
   static AuthSession? currentSession;
@@ -90,10 +85,12 @@ class AuthApi {
     final id = profileData['id'];
     final userEmail = profileData['email'];
     final profile = profileData['perfil'];
+    final name = profileData['nome'];
     final permissions = profileData['permissoes'];
     if (id is! int ||
         userEmail is! String ||
         (profile != null && profile is! String) ||
+        (name != null && name is! String) ||
         permissions is! List ||
         permissions.any((permission) => permission is! String)) {
       throw const AuthApiException('A API devolveu um perfil inválido.');
@@ -107,6 +104,7 @@ class AuthApi {
         email: userEmail,
         profile: profile is String ? profile : null,
         permissions: List<String>.from(permissions),
+        name: name is String ? name : null,
       ),
     );
     currentSession = session;
@@ -146,12 +144,5 @@ class AuthApi {
       );
     }
     return decoded;
-  }
-
-  static Uri _withTrailingSlash(Uri uri) {
-    if (uri.path.endsWith('/')) {
-      return uri;
-    }
-    return uri.replace(path: '${uri.path}/');
   }
 }

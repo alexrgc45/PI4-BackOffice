@@ -163,6 +163,17 @@ class AdminProfileSerializer(serializers.Serializer):
         return instance
 
 
+class AdminAccessSerializer(serializers.ModelSerializer):
+    id = serializers.IntegerField(source="utilizador_id", read_only=True)
+    email = serializers.EmailField(source="utilizador.email", read_only=True)
+    ativo = serializers.BooleanField(source="utilizador.ativo", read_only=True)
+
+    class Meta:
+        model = Administrador
+        fields = ("id", "nome", "email", "ativo")
+        read_only_fields = fields
+
+
 class AdminPasswordChangeSerializer(serializers.Serializer):
     current_password = serializers.CharField(
         write_only=True,
@@ -199,6 +210,20 @@ class AdminPasswordChangeSerializer(serializers.Serializer):
                 {"detail": "A nova palavra-passe deve ser diferente da atual."}
             )
         return attrs
+
+
+class WorkReferenceClientSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Cliente
+        fields = ("id", "nome")
+
+
+class WorkReferenceCollaboratorSerializer(serializers.ModelSerializer):
+    id = serializers.IntegerField(source="pk", read_only=True)
+
+    class Meta:
+        model = Colaborador
+        fields = ("id", "nome")
 
 
 class ClienteSerializer(serializers.ModelSerializer):
@@ -375,6 +400,7 @@ class AdminClienteCreateSerializer(serializers.ModelSerializer):
         )
         validated_data["utilizador"] = user
         validated_data["tem_conta"] = True
+        validated_data.setdefault("ativo", True)
         client = super().create(validated_data)
         MedicoResponsavel.objects.bulk_create(
             [
@@ -461,6 +487,17 @@ class CollaboratorPermissionCodesField(serializers.ListField):
         ]
 
 
+class AdminPermissionCollaboratorSerializer(serializers.ModelSerializer):
+    id = serializers.IntegerField(source="pk", read_only=True)
+    email = serializers.EmailField(source="utilizador.email", read_only=True)
+    permissoes = CollaboratorPermissionCodesField(read_only=True)
+
+    class Meta:
+        model = Colaborador
+        fields = ("id", "nome", "email", "ativo", "permissoes")
+        read_only_fields = fields
+
+
 class AdminColaboradorCreateSerializer(serializers.Serializer):
     nome = serializers.CharField(max_length=255)
     email = serializers.EmailField(max_length=255)
@@ -526,6 +563,15 @@ class AdminColaboradorUpdateSerializer(serializers.ModelSerializer):
                 "Este e-mail já está associado a outra conta."
             )
         return value
+
+    def to_representation(self, instance):
+        representation = super().to_representation(instance)
+        if self.context.get("permission_only"):
+            return {
+                field: representation[field]
+                for field in ("id", "nome", "email", "ativo", "permissoes")
+            }
+        return representation
 
     @transaction.atomic
     def update(self, instance, validated_data):

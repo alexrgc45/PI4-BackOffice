@@ -4,7 +4,9 @@ from rest_framework_simplejwt.views import TokenRefreshView
 
 from .views import (
     AdminPasswordChangeView,
+    AdminAccessListView,
     AdminProfileView,
+    ClienteDetailView,
     ClienteListView,
     ColaboradorDetailView,
     CollaboratorInvitationView,
@@ -111,11 +113,21 @@ urlpatterns = [
     ),
     path("admin/perfil/", AdminProfileView.as_view(), name="admin-profile"),
     path(
+        "admin/administradores/",
+        AdminAccessListView.as_view(),
+        name="admin-administradores",
+    ),
+    path(
         "admin/perfil/alterar-palavra-passe/",
         AdminPasswordChangeView.as_view(),
         name="admin-password-change",
     ),
     path("clientes/", ClienteListView.as_view(), name="cliente-list"),
+    path(
+        "clientes/<int:pk>/",
+        ClienteDetailView.as_view(),
+        name="cliente-detail",
+    ),
     path(
         "colaboradores/<int:pk>/",
         ColaboradorDetailView.as_view(),

@@ -1,5 +1,6 @@
 import { apiRequest, clearSession } from "./api.js";
 import { createCell } from "./admin-ui.js";
+import { configureStaffArea, hasCapability } from "./staff-area.js?v=20261210-0001";
 
 const collaboratorRows = document.querySelector("#collaborator-rows");
 const searchInput = document.querySelector("#collaborator-search");
@@ -128,12 +129,13 @@ async function loadCollaborators() {
             apiRequest("/api/v1/auth/me/"),
             apiRequest("/api/v1/colaboradores/"),
         ]);
-        if (user.perfil !== "administrador") {
+        if (!hasCapability(user, "gerir_colaboradores")) {
             clearSession();
             window.location.replace("/");
             return;
         }
 
+        configureStaffArea(user);
         document.querySelector("#sidebar-email").textContent = user.email;
         collaborators = result;
         renderCollaborators();

@@ -1,4 +1,5 @@
 import { apiRequest, clearSession } from "./api.js";
+import { configureStaffArea, hasCapability } from "./staff-area.js?v=20261210-0001";
 
 const notificationList = document.querySelector("#notification-list");
 const searchInput = document.querySelector("#notification-search");
@@ -136,12 +137,13 @@ async function loadNotifications() {
             apiRequest("/api/v1/auth/me/"),
             apiRequest("/api/v1/notificacoes/"),
         ]);
-        if (user.perfil !== "administrador") {
+        if (!hasCapability(user, "gerir_notificacoes")) {
             clearSession();
             window.location.replace("/");
             return;
         }
 
+        configureStaffArea(user);
         document.querySelector("#sidebar-email").textContent = user.email;
         notifications = result;
         renderNotifications();

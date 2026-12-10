@@ -2475,6 +2475,10 @@ html[data-theme="light"] .creation-field input[type="date"] {
     display: none;
 }
 
+.selected-collaborator-card[hidden] {
+    display: none;
+}
+
 .execution-start-controls p {
     margin: 0;
     color: var(--muted);
@@ -6650,5 +6654,636 @@ body.clients-admin-page .dashboard-content {
         min-height: 2.6rem;
         border-right: 0;
         border-left: 0;
+    }
+}
+
+.access-control-page {
+    display: grid;
+    gap: 1.05rem;
+}
+
+.access-control-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 1.15rem 1.5rem;
+    padding: 1.2rem 1.35rem;
+    border: 1px solid rgb(211 177 91 / 28%);
+    border-radius: 0.6rem;
+    background:
+        radial-gradient(ellipse at 87% 4%, rgb(211 177 91 / 12%), transparent 34%),
+        linear-gradient(120deg, rgb(211 177 91 / 5%), transparent 45%),
+        var(--panel);
+}
+
+.access-control-intro {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.85rem;
+}
+
+.access-control-icon {
+    display: grid;
+    width: 3rem;
+    height: 3rem;
+    flex: 0 0 3rem;
+    place-items: center;
+    border: 1px solid rgb(211 177 91 / 45%);
+    border-radius: 0.7rem;
+    background: rgb(211 177 91 / 7%);
+    color: var(--gold);
+}
+
+.access-control-icon svg {
+    width: 1.25rem;
+    height: 1.25rem;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.7;
+}
+
+.access-control-intro .eyebrow {
+    margin-bottom: 0.38rem;
+    font-size: 0.58rem;
+}
+
+.access-control-intro h1 {
+    margin: 0;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: clamp(1.15rem, 2vw, 1.55rem);
+    font-weight: 700;
+    letter-spacing: -0.035em;
+}
+
+.access-control-intro .page-subtitle {
+    max-width: 48rem;
+    font-size: 0.65rem;
+}
+
+.access-create-admin {
+    display: inline-flex;
+    min-height: 2.4rem;
+    align-items: center;
+    align-self: start;
+    gap: 0.45rem;
+    padding: 0.55rem 0.9rem;
+    border-radius: 0.5rem;
+    font-size: 0.7rem;
+    white-space: nowrap;
+}
+
+.access-create-admin span {
+    font-size: 1.1rem;
+    font-weight: 400;
+    line-height: 1;
+}
+
+.access-summary {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+}
+
+.access-summary-card {
+    display: flex;
+    min-width: 0;
+    min-height: 3.2rem;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.45rem 0.65rem;
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+    background: rgb(0 0 0 / 13%);
+}
+
+.access-summary-icon {
+    display: grid;
+    width: 1.8rem;
+    height: 1.8rem;
+    flex: 0 0 1.8rem;
+    place-items: center;
+    border-radius: 0.45rem;
+    background: rgb(211 177 91 / 9%);
+    color: var(--gold);
+    font-size: 0.9rem;
+}
+
+.access-summary-card p {
+    display: grid;
+    gap: 0.08rem;
+    margin: 0;
+}
+
+.access-summary-card strong {
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: 0.95rem;
+    line-height: 1;
+}
+
+.access-summary-card small {
+    color: var(--muted);
+    font-size: 0.56rem;
+}
+
+.access-section {
+    display: grid;
+    gap: 0.55rem;
+}
+
+.access-section-label {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding-left: 0.1rem;
+}
+
+.access-section-label > span {
+    display: grid;
+    width: 1.45rem;
+    height: 1.45rem;
+    flex: 0 0 1.45rem;
+    place-items: center;
+    border: 1px solid rgb(211 177 91 / 45%);
+    border-radius: 50%;
+    color: var(--gold);
+    font-size: 0.55rem;
+    font-weight: 700;
+}
+
+.access-section-label h2 {
+    margin: 0;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+
+.access-section-label p {
+    margin: 0.1rem 0 0;
+    color: var(--muted);
+    font-size: 0.55rem;
+}
+
+.access-admin-panel {
+    border-top: 1px solid var(--gold);
+    border-radius: 0.55rem;
+}
+
+.access-admin-panel .panel-heading {
+    min-height: 3.65rem;
+    padding: 0.65rem 0.85rem;
+}
+
+.access-admin-panel .panel-heading h3 {
+    margin: 0;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: 0.82rem;
+    font-weight: 700;
+}
+
+.access-admin-panel .panel-count {
+    display: block;
+    margin: 0.15rem 0 0;
+    color: var(--muted);
+    font-size: 0.57rem;
+}
+
+.access-total-badge {
+    padding: 0.25rem 0.4rem;
+    border: 1px solid rgb(211 177 91 / 35%);
+    border-radius: 0.3rem;
+    color: var(--gold);
+    font-size: 0.48rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.access-admin-table {
+    min-width: 37rem;
+    margin: 0;
+}
+
+.access-admin-table thead th {
+    height: 1.85rem;
+    padding: 0.4rem 0.85rem;
+    color: var(--text-faint);
+    font-size: 0.48rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+}
+
+.access-admin-table tbody td {
+    height: 3.7rem;
+    padding: 0.55rem 0.85rem;
+    color: var(--text);
+    font-size: 0.62rem;
+}
+
+.access-admin-table th:last-child,
+.access-admin-table td:last-child {
+    width: 2.8rem;
+    text-align: center;
+}
+
+.access-admin-name,
+.access-admin-email {
+    display: block;
+}
+
+.access-admin-name {
+    font-size: 0.62rem;
+    font-weight: 700;
+}
+
+.access-admin-email {
+    margin-top: 0.16rem;
+    color: var(--muted);
+    font-size: 0.52rem;
+}
+
+.access-admin-identifier {
+    color: var(--gold-bright) !important;
+    font-weight: 700;
+}
+
+.access-admin-table .status-pill {
+    padding: 0.22rem 0.42rem;
+    font-size: 0.5rem;
+}
+
+.access-admin-lock {
+    color: var(--gold);
+}
+
+.access-admin-lock svg {
+    width: 0.85rem;
+    height: 0.85rem;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.7;
+}
+
+.access-delegation-section {
+    margin-top: 0.1rem;
+}
+
+.access-delegation-section .panel-heading h3 {
+    margin: 0;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: 1rem;
+}
+
+.access-delegation-section .permission-description {
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.access-delegation-section .permission-description .btn {
+    flex: 0 0 auto;
+    font-size: 0.65rem;
+}
+
+@media (max-width: 640px) {
+    .access-control-hero {
+        grid-template-columns: minmax(0, 1fr);
+        padding: 1rem;
+    }
+
+    .access-create-admin {
+        justify-self: start;
+    }
+
+    .access-summary {
+        grid-column: auto;
+        grid-template-columns: 1fr;
+    }
+
+    .access-delegation-section .permission-description {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}
+
+.capability-delegation-panel {
+    display: grid;
+    gap: 0.9rem;
+    padding-bottom: 0.8rem;
+}
+
+.capability-panel-heading {
+    display: flex;
+    min-height: 3.5rem;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.8rem 1rem;
+    border-bottom: 1px solid var(--line);
+}
+
+.capability-panel-heading h3 {
+    margin: 0;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: 0.88rem;
+    font-weight: 700;
+}
+
+.capability-panel-heading p {
+    margin: 0.18rem 0 0;
+    color: var(--muted);
+    font-size: 0.58rem;
+}
+
+.capability-panel-heading .btn {
+    border-color: #148d92;
+    color: #22c5cc;
+    font-size: 0.55rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+}
+
+.capability-panel-heading .btn:hover:not(:disabled) {
+    border-color: #22c5cc;
+    background: rgb(34 197 204 / 8%);
+    color: #62dce0;
+}
+
+.capability-panel-heading .btn:disabled {
+    opacity: 0.55;
+}
+
+.capability-assignment-controls {
+    display: grid;
+    grid-template-columns: minmax(15rem, 0.9fr) minmax(17rem, 1.6fr);
+    align-items: end;
+    gap: 0.65rem;
+    padding: 0 1rem;
+}
+
+.capability-collaborator-select {
+    display: grid;
+    gap: 0.35rem;
+}
+
+.capability-collaborator-select label {
+    color: var(--text-soft);
+    font-size: 0.58rem;
+    font-weight: 600;
+}
+
+.capability-collaborator-select .form-select {
+    min-height: 2.45rem;
+    border-color: var(--line-strong);
+    background-color: var(--field);
+    color: var(--text);
+    font-size: 0.65rem;
+}
+
+.least-privilege-note {
+    display: flex;
+    min-height: 2.45rem;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.45rem 0.7rem;
+    border: 1px solid rgb(24 164 170 / 22%);
+    border-radius: 0.5rem;
+    background: rgb(5 105 109 / 10%);
+}
+
+.least-privilege-note > span {
+    color: #1bc3c8;
+    font-size: 0.95rem;
+}
+
+.least-privilege-note strong {
+    display: block;
+    color: #30c6cb;
+    font-size: 0.58rem;
+}
+
+.least-privilege-note p {
+    margin: 0.12rem 0 0;
+    color: var(--muted);
+    font-size: 0.52rem;
+}
+
+.selected-collaborator-card {
+    display: flex;
+    min-height: 3.5rem;
+    align-items: center;
+    gap: 0.7rem;
+    margin: 0 1rem;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+    background: rgb(0 0 0 / 10%);
+}
+
+.selected-collaborator-avatar {
+    display: grid;
+    width: 2.25rem;
+    height: 2.25rem;
+    flex: 0 0 2.25rem;
+    place-items: center;
+    border: 1px solid rgb(211 177 91 / 50%);
+    border-radius: 50%;
+    background: rgb(211 177 91 / 12%);
+    color: var(--gold-bright);
+    font-size: 0.65rem;
+    font-weight: 700;
+}
+
+.selected-collaborator-details {
+    display: grid;
+    min-width: 0;
+    gap: 0.12rem;
+}
+
+.selected-collaborator-details strong {
+    overflow: hidden;
+    color: var(--text);
+    font-size: 0.64rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.selected-collaborator-details small {
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 0.53rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.collaborator-role-badge {
+    margin-left: auto;
+    padding: 0.28rem 0.45rem;
+    border: 1px solid rgb(24 164 170 / 35%);
+    border-radius: 0.3rem;
+    color: #28c3c8;
+    font-size: 0.48rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.capability-list-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0 1rem;
+}
+
+.capability-list-heading .eyebrow {
+    margin: 0;
+    color: var(--text-faint);
+    font-size: 0.5rem;
+    letter-spacing: 0.12em;
+}
+
+.capability-list-heading > span {
+    color: var(--text-faint);
+    font-size: 0.5rem;
+}
+
+.capability-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    padding: 0 1rem;
+}
+
+.capability-card {
+    display: flex;
+    min-width: 0;
+    min-height: 3.55rem;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 0.5rem;
+    background: rgb(0 0 0 / 9%);
+    cursor: pointer;
+    transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.capability-card:hover {
+    border-color: rgb(211 177 91 / 55%);
+    background: rgb(211 177 91 / 4%);
+}
+
+.capability-card:has(input:checked) {
+    border-color: rgb(211 177 91 / 70%);
+    background: rgb(211 177 91 / 7%);
+}
+
+.capability-card:has(input:disabled) {
+    cursor: not-allowed;
+    opacity: 0.65;
+}
+
+.capability-card-icon {
+    display: grid;
+    width: 1.4rem;
+    flex: 0 0 1.4rem;
+    place-items: center;
+    color: var(--gold);
+    font-size: 0.95rem;
+}
+
+.capability-card-details {
+    display: grid;
+    min-width: 0;
+    flex: 1;
+    gap: 0.15rem;
+}
+
+.capability-card-details strong {
+    color: var(--text);
+    font-size: 0.59rem;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.capability-card-details small {
+    color: var(--muted);
+    font-size: 0.49rem;
+    line-height: 1.3;
+}
+
+.capability-card input {
+    width: 0.9rem;
+    height: 0.9rem;
+    flex: 0 0 0.9rem;
+    margin: 0;
+    accent-color: var(--gold);
+}
+
+.capability-empty {
+    grid-column: 1 / -1;
+    padding: 1rem;
+    text-align: center;
+}
+
+.capability-panel-footer {
+    display: flex;
+    min-height: 3.5rem;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin: 0 1rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--line);
+}
+
+.capability-selection-count {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.55rem;
+}
+
+.capability-selection-count > span:first-child {
+    color: #2fc488;
+    font-size: 0.85rem;
+}
+
+.capability-panel-footer .btn {
+    min-height: 2.35rem;
+    padding: 0.55rem 0.9rem;
+    font-size: 0.62rem;
+    white-space: nowrap;
+}
+
+.capability-status {
+    margin: -0.45rem 1rem 0;
+    font-size: 0.57rem;
+}
+
+@media (max-width: 640px) {
+    .capability-panel-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .capability-assignment-controls,
+    .capability-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .capability-panel-footer {
+        align-items: flex-start;
+        flex-direction: column;
+        padding-bottom: 0.35rem;
     }
 }

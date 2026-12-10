@@ -1,6 +1,6 @@
 import { apiRequest, clearSession } from "./api.js?v=20261130-0025";
 import { formatDate, statusTone } from "./admin-ui.js";
-import { configureStaffArea } from "./staff-area.js";
+import { configureStaffArea, hasCapability } from "./staff-area.js?v=20261210-0001";
 
 const page = document.querySelector("#work-detail");
 const workId = page.dataset.workId;
@@ -283,7 +283,7 @@ function renderExecutionStage(stage, stages, availableTemplates) {
     if (!stage) {
         const hasOpenStages = stages.some((item) => item.ativa && item.estado === "pendente");
         const hasAvailableStages = hasOpenStages || availableTemplates.length > 0;
-        const canCreateStage = currentUser.perfil === "administrador";
+        const canCreateStage = hasCapability(currentUser, "gerir_trabalhos");
         startControls.hidden = false;
         startButton.disabled = !hasAvailableStages && !canCreateStage;
         startMessage.textContent = hasAvailableStages
@@ -422,12 +422,12 @@ function renderExecutionStages(stages, collaborators, hasActiveStage) {
 
         const controls = document.createElement("div");
         controls.className = "execution-stage-item-controls";
-        const isAdmin = currentUser.perfil === "administrador";
+        const canManageWorks = hasCapability(currentUser, "gerir_trabalhos");
         const isOwner = currentUser.perfil === "colaborador"
             && String(stage.responsavel_id) === String(currentUser.id);
 
         if (!hasActiveStage && stage.ativa && stage.estado === "pendente") {
-            if (isAdmin) {
+            if (canManageWorks) {
                 const select = document.createElement("select");
                 select.className = "execution-stage-assignee";
                 select.id = `execution-assignee-${stage.id}`;
@@ -451,7 +451,7 @@ function renderExecutionStages(stages, collaborators, hasActiveStage) {
         } else if (
             stage.ativa
             && ["em_progresso", "standby"].includes(stage.estado)
-            && (isAdmin || isOwner)
+            && (canManageWorks || isOwner)
         ) {
             if (stage.estado === "standby") {
                 controls.append(createStageAction("Retomar", "retomar", stage.id));
@@ -793,7 +793,7 @@ function openExecutionDialog(action, stage) {
         title.textContent = "Escolher etapa";
         description.textContent =
             "Não existe uma ordem obrigatória. Apenas uma etapa pode estar ativa.";
-        submit.textContent = currentUser.perfil === "administrador"
+        submit.textContent = hasCapability(currentUser, "gerir_trabalhos")
             ? "Atribuir e iniciar"
             : "Assumir e iniciar";
 
@@ -817,7 +817,7 @@ function openExecutionDialog(action, stage) {
             option.textContent = template.nome;
             startStage.append(option);
         }
-        if (currentUser.perfil === "administrador") {
+        if (hasCapability(currentUser, "gerir_trabalhos")) {
             const customOption = document.createElement("option");
             customOption.value = "custom";
             customOption.textContent = "Criar etapa específica para este trabalho…";
@@ -841,7 +841,7 @@ function openExecutionDialog(action, stage) {
             startCollaborator.append(option);
         }
         startCollaborator.value = "";
-        startCollaboratorField.hidden = currentUser.perfil !== "administrador";
+        startCollaboratorField.hidden = !hasCapability(currentUser, "gerir_trabalhos");
     } else if (action === "standby") {
         title.textContent = "Colocar etapa em standby";
         description.textContent = `Indica porque "${stage.nome}" vai ficar suspensa.`;
@@ -986,7 +986,7 @@ async function submitExecutionDialog(event) {
             error.hidden = false;
             return;
         }
-        if (currentUser.perfil === "administrador") {
+        if (hasCapability(currentUser, "gerir_trabalhos")) {
             const collaboratorId = document.querySelector(
                 "#execution-start-collaborator",
             ).value;

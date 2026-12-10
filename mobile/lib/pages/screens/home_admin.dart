@@ -1,5 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../route_names.dart';
+import '../services/admin_api.dart';
+import '../services/auth_api.dart';
+
 class HomeAdminPage extends StatefulWidget {
   const HomeAdminPage({super.key});
 
@@ -8,7 +12,75 @@ class HomeAdminPage extends StatefulWidget {
 }
 
 class _HomeAdminPageState extends State<HomeAdminPage> {
+  final AdminApi _api = AdminApi.instance;
   int _selectedIndex = 0;
+  bool _aCarregar = true;
+  String? _erro;
+  List<AdminTrabalho> _trabalhos = const [];
+  AdminPerfil? _perfil;
+
+  @override
+  void initState() {
+    super.initState();
+    _carregar();
+  }
+
+  Future<void> _carregar() async {
+    setState(() {
+      _aCarregar = true;
+      _erro = null;
+    });
+    try {
+      final values = await Future.wait([
+        _api.listarTrabalhos(),
+        _api.obterPerfil(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _trabalhos = values[0] as List<AdminTrabalho>;
+        _perfil = values[1] as AdminPerfil;
+      });
+    } on AuthApiException catch (error) {
+      if (mounted) setState(() => _erro = error.message);
+    } finally {
+      if (mounted) setState(() => _aCarregar = false);
+    }
+  }
+
+  String get _nomeAdmin =>
+      _perfil?.nome ?? AuthApi.currentSession?.user.name ?? 'Administrador';
+
+  int _contarEstado(bool Function(String estado) predicate) => _trabalhos
+      .where((trabalho) => predicate(trabalho.estado.toLowerCase()))
+      .length;
+
+  static Color _corEstado(String estado) {
+    final normalized = estado.toLowerCase();
+    if (normalized.contains('conclu')) return const Color(0xFF1EC8C8);
+    if (normalized.contains('espera') || normalized.contains('standby')) {
+      return const Color(0xFFD9822B);
+    }
+    if (normalized.contains('avalia') || normalized.contains('pendente')) {
+      return const Color(0xFF1EC8C8);
+    }
+    return const Color(0xFFE55353);
+  }
+
+  static String _formatarData(DateTime? date) {
+    if (date == null) return 'Sem prazo definido';
+    return '${date.day.toString().padLeft(2, '0')}/'
+        '${date.month.toString().padLeft(2, '0')}/${date.year}';
+  }
+
+  void _abrirRota(String route) {
+    Navigator.of(context).pushNamed(route);
+  }
+
+  void _terminarSessao() {
+    AuthApi.currentSession = null;
+    Navigator.of(context)
+        .pushNamedAndRemoveUntil(AppRouteNames.loginPath, (route) => false);
+  }
 
   // Paleta de cores extraída do protótipo
   static const Color bgDark = Color(0xFF0D0D0D);
@@ -35,6 +107,10 @@ class _HomeAdminPageState extends State<HomeAdminPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         _buildOperationalHeader(),
+                        if (_erro != null) ...[
+                          const SizedBox(height: 12),
+                          _buildLoadError(),
+                        ],
                         const SizedBox(height: 20),
                         _buildKpiGrid(),
                         const SizedBox(height: 28),
@@ -136,11 +212,16 @@ class _HomeAdminPageState extends State<HomeAdminPage> {
                 const Spacer(),
                 // Badge ADMINISTRADOR
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
                   decoration: BoxDecoration(
                     color: goldPrimary.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: goldPrimary.withValues(alpha: 0.5)),
+                    border: Border.all(
+                      color: goldPrimary.withValues(alpha: 0.5),
+                    ),
                   ),
                   child: const Text(
                     'ADMINISTRADOR',
@@ -156,15 +237,15 @@ class _HomeAdminPageState extends State<HomeAdminPage> {
                 // Botão Notificações com ponto vermelho
                 _buildHeaderIconButton(
                   icon: Icons.notifications_none_rounded,
-                  hasBadge: true,
-                  onTap: () {},
+                  hasBadge: false,
+                  onTap: () => _abrirRota(AppRouteNames.adminNotificacoesPath),
                 ),
                 const SizedBox(width: 8),
                 // Botão Logout
                 _buildHeaderIconButton(
                   icon: Icons.logout_rounded,
                   hasBadge: false,
-                  onTap: () {},
+                  onTap: _terminarSessao,
                 ),
               ],
             ),
@@ -173,16 +254,16 @@ class _HomeAdminPageState extends State<HomeAdminPage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
             child: Row(
-              children: const [
-                Icon(Icons.lock_outline, size: 13, color: textGrey),
-                SizedBox(width: 6),
-                Text(
+              children: [
+                const Icon(Icons.lock_outline, size: 13, color: textGrey),
+                const SizedBox(width: 6),
+                const Text(
                   'Sessão autorizada',
                   style: TextStyle(color: textGrey, fontSize: 11),
                 ),
-                Spacer(),
+                const Spacer(),
                 Text(
-                  'Catarina Domingos',
+                  _nomeAdmin,
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 11,
@@ -236,8 +317,40 @@ class _HomeAdminPageState extends State<HomeAdminPage> {
     );
   }
 
+  Widget _buildLoadError() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFF3A2020),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFE55353)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              _erro!,
+              style: const TextStyle(color: Colors.white, fontSize: 12),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Tentar novamente',
+            onPressed: _carregar,
+            icon: const Icon(Icons.refresh, color: goldPrimary),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Título "Visão operacional" e Avatar CD
   Widget _buildOperationalHeader() {
+    final initials = _nomeAdmin
+        .split(RegExp(r'\s+'))
+        .where((part) => part.isNotEmpty)
+        .take(2)
+        .map((part) => part[0].toUpperCase())
+        .join();
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -279,10 +392,10 @@ class _HomeAdminPageState extends State<HomeAdminPage> {
             shape: BoxShape.circle,
             border: Border.all(color: goldPrimary.withValues(alpha: 0.5)),
           ),
-          child: const Center(
+          child: Center(
             child: Text(
-              'CD',
-              style: TextStyle(
+              initials,
+              style: const TextStyle(
                 color: goldPrimary,
                 fontWeight: FontWeight.bold,
                 fontSize: 14,
@@ -300,17 +413,45 @@ class _HomeAdminPageState extends State<HomeAdminPage> {
       children: [
         Row(
           children: [
-            Expanded(child: _buildKpiCard('1', 'Por aceitar')),
+            Expanded(
+              child: _buildKpiCard(
+                _aCarregar
+                    ? '…'
+                    : '${_contarEstado((estado) => estado.contains('pendente') || estado.contains('avalia'))}',
+                'Por aceitar',
+              ),
+            ),
             const SizedBox(width: 12),
-            Expanded(child: _buildKpiCard('1', 'Em produção')),
+            Expanded(
+              child: _buildKpiCard(
+                _aCarregar
+                    ? '…'
+                    : '${_contarEstado((estado) => estado.contains('process') || estado.contains('prova'))}',
+                'Em produção',
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 12),
         Row(
           children: [
-            Expanded(child: _buildKpiCard('1', 'Em standby')),
+            Expanded(
+              child: _buildKpiCard(
+                _aCarregar
+                    ? '…'
+                    : '${_contarEstado((estado) => estado.contains('espera') || estado.contains('standby'))}',
+                'Em standby',
+              ),
+            ),
             const SizedBox(width: 12),
-            Expanded(child: _buildKpiCard('0', 'Concluídos')),
+            Expanded(
+              child: _buildKpiCard(
+                _aCarregar
+                    ? '…'
+                    : '${_contarEstado((estado) => estado.contains('conclu'))}',
+                'Concluídos',
+              ),
+            ),
           ],
         ),
       ],
@@ -337,10 +478,7 @@ class _HomeAdminPageState extends State<HomeAdminPage> {
             ),
           ),
           const SizedBox(height: 6),
-          Text(
-            label,
-            style: const TextStyle(color: textGrey, fontSize: 12),
-          ),
+          Text(label, style: const TextStyle(color: textGrey, fontSize: 12)),
         ],
       ),
     );
@@ -348,6 +486,12 @@ class _HomeAdminPageState extends State<HomeAdminPage> {
 
   /// Secção Prazos Prioritários
   Widget _buildPrioritySection() {
+    final prioritarios = [..._trabalhos]
+      ..sort((a, b) {
+        if (a.dataLimite == null) return 1;
+        if (b.dataLimite == null) return -1;
+        return a.dataLimite!.compareTo(b.dataLimite!);
+      });
     return Column(
       children: [
         Row(
@@ -362,7 +506,7 @@ class _HomeAdminPageState extends State<HomeAdminPage> {
               ),
             ),
             GestureDetector(
-              onTap: () {},
+              onTap: () => _abrirRota(AppRouteNames.adminTrabalhosPath),
               child: const Text(
                 'Ver mais',
                 style: TextStyle(
@@ -375,32 +519,42 @@ class _HomeAdminPageState extends State<HomeAdminPage> {
           ],
         ),
         const SizedBox(height: 12),
-        _buildPriorityCard(
-          code: '#PT-2026-184 • Digital',
-          clientName: 'Mariana Lopes',
-          workType: 'Coroa Dissilicato',
-          statusText: 'EM PROCESSAMENTO',
-          accentColor: const Color(0xFFE55353),
-          icon: Icons.description_outlined,
-        ),
-        const SizedBox(height: 10),
-        _buildPriorityCard(
-          code: '#PT-2026-179 • Físico',
-          clientName: 'João Ferreira',
-          workType: 'Prótese Acrílica',
-          statusText: 'EM PROVA',
-          accentColor: const Color(0xFFD9822B),
-          icon: Icons.view_in_ar_outlined,
-        ),
-        const SizedBox(height: 10),
-        _buildPriorityCard(
-          code: '#PT-2026-172 • Físico',
-          clientName: 'António Vale',
-          workType: 'Prótese Esquelética',
-          statusText: 'EM ESPERA',
-          accentColor: const Color(0xFF1EC8C8),
-          icon: Icons.view_in_ar_outlined,
-        ),
+        if (_aCarregar)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(20),
+              child: CircularProgressIndicator(color: goldPrimary),
+            ),
+          )
+        else if (prioritarios.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 20),
+            child: Text(
+              'Não existem trabalhos registados.',
+              style: TextStyle(color: textGrey, fontSize: 12),
+            ),
+          )
+        else
+          ...prioritarios
+              .take(3)
+              .map(
+                (trabalho) => Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _buildPriorityCard(
+                    code:
+                        '#${trabalho.id} · ${_formatarData(trabalho.dataLimite)}',
+                    clientName: trabalho.paciente,
+                    workType: '${trabalho.tipo} · ${trabalho.cliente}',
+                    statusText: trabalho.estado.toUpperCase(),
+                    accentColor: _corEstado(trabalho.estado),
+                    icon: Icons.assignment_outlined,
+                    onTap: () => Navigator.of(context).pushNamed(
+                      AppRouteNames.adminTrabalhoDetalhePath,
+                      arguments: trabalho,
+                    ),
+                  ),
+                ),
+              ),
       ],
     );
   }
@@ -412,82 +566,93 @@ class _HomeAdminPageState extends State<HomeAdminPage> {
     required String statusText,
     required Color accentColor,
     required IconData icon,
+    required VoidCallback onTap,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: cardDark,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: borderDark),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: accentColor.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: accentColor.withValues(alpha: 0.3)),
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: cardDark,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: borderDark),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: accentColor.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: accentColor.withValues(alpha: 0.3)),
+              ),
+              child: Icon(icon, color: accentColor, size: 20),
             ),
-            child: Icon(icon, color: accentColor, size: 20),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    code,
+                    style: const TextStyle(color: textGrey, fontSize: 10),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    clientName,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    workType,
+                    style: const TextStyle(color: textGrey, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text(
-                  code,
-                  style: const TextStyle(color: textGrey, fontSize: 10),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  clientName,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: accentColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: accentColor.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Text(
+                    statusText,
+                    style: TextStyle(
+                      color: accentColor,
+                      fontSize: 9,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  workType,
-                  style: const TextStyle(color: textGrey, fontSize: 12),
-                ),
+                const SizedBox(height: 10),
+                const Icon(Icons.chevron_right, color: textGrey, size: 18),
               ],
             ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: accentColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: accentColor.withValues(alpha: 0.4)),
-                ),
-                child: Text(
-                  statusText,
-                  style: TextStyle(
-                    color: accentColor,
-                    fontSize: 9,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              const Icon(Icons.chevron_right, color: textGrey, size: 18),
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
   /// Secção Atividade da Equipa
   Widget _buildTeamActivitySection() {
+    final recentes = _trabalhos.reversed.take(3).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -500,22 +665,29 @@ class _HomeAdminPageState extends State<HomeAdminPage> {
           ),
         ),
         const SizedBox(height: 14),
-        _buildActivityItem(
-          title: 'Etapa assumida',
-          subtitle: 'Mariana Lopes • Fresagem CAD/CAM',
-          author: 'Filipe Martins',
-        ),
-        _buildActivityItem(
-          title: 'Prova clínica preparada',
-          subtitle: 'João Ferreira • Prova clínica',
-          author: 'Ana Rodrigues',
-        ),
-        _buildActivityItem(
-          title: 'Pedido recebido',
-          subtitle: 'Sofia Mendes • Em Avaliação',
-          author: 'Sistema',
-          isLast: true,
-        ),
+        if (_aCarregar)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: CircularProgressIndicator(color: goldPrimary),
+            ),
+          )
+        else if (recentes.isEmpty)
+          const Text(
+            'Ainda não há atividade registada.',
+            style: TextStyle(color: textGrey, fontSize: 12),
+          )
+        else
+          ...recentes.indexed.map((entry) {
+            final index = entry.$1;
+            final trabalho = entry.$2;
+            return _buildActivityItem(
+              title: trabalho.estado,
+              subtitle: '${trabalho.paciente} • ${trabalho.tipo}',
+              author: trabalho.cliente,
+              isLast: index == recentes.length - 1,
+            );
+          }),
       ],
     );
   }
@@ -544,11 +716,7 @@ class _HomeAdminPageState extends State<HomeAdminPage> {
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: borderDark),
             ),
-            child: const Icon(
-              Icons.check,
-              color: Color(0xFF1EC8C8),
-              size: 18,
-            ),
+            child: const Icon(Icons.check, color: Color(0xFF1EC8C8), size: 18),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -607,16 +775,19 @@ class _HomeAdminPageState extends State<HomeAdminPage> {
   Widget _buildNavItem(int index, IconData icon, String label) {
     final bool isSelected = _selectedIndex == index;
     return GestureDetector(
-      onTap: () => setState(() => _selectedIndex = index),
+      onTap: () {
+        setState(() => _selectedIndex = index);
+        if (index == 1) {
+          _abrirRota(AppRouteNames.adminTrabalhosPath);
+        } else if (index == 3) {
+          _abrirRota(AppRouteNames.adminPerfilPath);
+        }
+      },
       behavior: HitTestBehavior.opaque,
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(
-            icon,
-            color: isSelected ? goldPrimary : textGrey,
-            size: 22,
-          ),
+          Icon(icon, color: isSelected ? goldPrimary : textGrey, size: 22),
           const SizedBox(height: 4),
           Text(
             label,
@@ -643,7 +814,7 @@ class _HomeAdminPageState extends State<HomeAdminPage> {
   Widget _buildCreateNavItem() {
     return GestureDetector(
       onTap: () {
-        // TODO: Navegar para ecrã de criação de pedido
+        _abrirRota(AppRouteNames.adminCriarTrabalhoPath);
       },
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -662,10 +833,7 @@ class _HomeAdminPageState extends State<HomeAdminPage> {
             child: const Icon(Icons.add, color: Colors.black, size: 22),
           ),
           const SizedBox(height: 4),
-          const Text(
-            'Criar',
-            style: TextStyle(color: textGrey, fontSize: 10),
-          ),
+          const Text('Criar', style: TextStyle(color: textGrey, fontSize: 10)),
         ],
       ),
     );

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:ficha7_app/pages/services/api_config.dart';
 import 'package:http/http.dart' as http;
 
 import 'auth_api.dart';
@@ -233,6 +234,85 @@ class Notificacao {
   }
 }
 
+class OpcaoCatalogo {
+  const OpcaoCatalogo({required this.id, required this.nome});
+
+  final int id;
+  final String nome;
+
+  factory OpcaoCatalogo.fromJson(Map<String, dynamic> json) {
+    final id = _lerInteiro(json['id']);
+    final nome = _lerTexto(json['nome']);
+    if (id == null || nome == null) {
+      throw const AuthApiException('A API devolveu uma opção inválida.');
+    }
+    return OpcaoCatalogo(id: id, nome: nome);
+  }
+}
+
+class CatalogoCliente {
+  const CatalogoCliente({required this.tiposTrabalho, required this.materiais});
+
+  final List<OpcaoCatalogo> tiposTrabalho;
+  final List<OpcaoCatalogo> materiais;
+}
+
+class PerfilCliente {
+  const PerfilCliente({
+    required this.nome,
+    required this.nif,
+    required this.email,
+    required this.telefone,
+    required this.morada,
+  });
+
+  final String nome;
+  final String? nif;
+  final String? email;
+  final String? telefone;
+  final String? morada;
+
+  factory PerfilCliente.fromJson(Map<String, dynamic> json) {
+    final nome = _lerTexto(json['nome']);
+    if (nome == null) {
+      throw const AuthApiException('A API devolveu um perfil inválido.');
+    }
+    return PerfilCliente(
+      nome: nome,
+      nif: _lerTexto(json['nif']),
+      email: _lerTexto(json['email_contacto']),
+      telefone: _lerTexto(json['telefone']),
+      morada: _lerTexto(json['morada']),
+    );
+  }
+}
+
+class PedidoCriado {
+  const PedidoCriado({
+    required this.encomendaId,
+    required this.trabalhoId,
+    required this.estado,
+  });
+
+  final int encomendaId;
+  final int trabalhoId;
+  final String estado;
+
+  factory PedidoCriado.fromJson(Map<String, dynamic> json) {
+    final encomendaId = _lerInteiro(json['encomenda_id']);
+    final trabalhoId = _lerInteiro(json['trabalho_id']);
+    final estado = _lerTexto(json['estado']);
+    if (encomendaId == null || trabalhoId == null || estado == null) {
+      throw const AuthApiException('A API devolveu um pedido inválido.');
+    }
+    return PedidoCriado(
+      encomendaId: encomendaId,
+      trabalhoId: trabalhoId,
+      estado: estado,
+    );
+  }
+}
+
 /// Serviço que fala com os endpoints do cliente na API Django.
 ///
 /// Segue o mesmo padrão do [AuthApi]: mesmo URL base (API_BASE_URL),
@@ -240,15 +320,7 @@ class Notificacao {
 class ClienteApi {
   ClienteApi({http.Client? client, Uri? baseUri})
     : _client = client ?? http.Client(),
-      _baseUri = _withTrailingSlash(
-        baseUri ??
-            Uri.parse(
-              const String.fromEnvironment(
-                'API_BASE_URL',
-                defaultValue: 'http://127.0.0.1:8000/api/v1/',
-              ),
-            ),
-      );
+      _baseUri = baseUri ?? ApiConfig.baseUri;
 
   static final ClienteApi instance = ClienteApi();
 
@@ -256,6 +328,64 @@ class ClienteApi {
 
   final http.Client _client;
   final Uri _baseUri;
+
+  Future<PerfilCliente> obterPerfil() async {
+    final response = await _send(
+      _client.get(_endpoint('cliente/perfil/'), headers: _headers()),
+    );
+    return PerfilCliente.fromJson(_lerObjeto(response));
+  }
+
+  Future<CatalogoCliente> obterCatalogo() async {
+    final response = await _send(
+      _client.get(_endpoint('cliente/catalogo/'), headers: _headers()),
+    );
+    final json = _lerObjeto(response);
+    return CatalogoCliente(
+      tiposTrabalho: _lerListaObjetos(json['tipos_trabalho'])
+          .map(OpcaoCatalogo.fromJson)
+          .toList(),
+      materiais: _lerListaObjetos(json['materiais'])
+          .map(OpcaoCatalogo.fromJson)
+          .toList(),
+    );
+  }
+
+  Future<PedidoCriado> criarPedido({
+    required String pacienteNome,
+    required int tipoTrabalhoId,
+    required String natureza,
+    required List<int> materialIds,
+    required List<int> dentes,
+    int? pacienteIdade,
+    String pacienteSexo = 'outro',
+    String? cor,
+    String? observacoes,
+    DateTime? proximaConsulta,
+  }) async {
+    final response = await _send(
+      _client.post(
+        _endpoint('cliente/pedidos/'),
+        headers: {..._headers(), 'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'paciente_nome': pacienteNome,
+          'paciente_idade': pacienteIdade,
+          'paciente_sexo': pacienteSexo,
+          'tipo_trabalho_id': tipoTrabalhoId,
+          'natureza': natureza,
+          'material_ids': materialIds,
+          'dentes': dentes,
+          'cor': cor,
+          'observacoes': observacoes,
+          'data_proxima_consulta': proximaConsulta
+              ?.toIso8601String()
+              .split('T')
+              .first,
+        }),
+      ),
+    );
+    return PedidoCriado.fromJson(_lerObjeto(response));
+  }
 
   // ---------------------------------------------------------------------------
   // Métodos públicos
@@ -439,12 +569,5 @@ class ClienteApi {
       // Corpo não é JSON — usa a mensagem genérica.
     }
     throw AuthApiException(detail ?? 'A API recusou o pedido ($status).');
-  }
-
-  static Uri _withTrailingSlash(Uri uri) {
-    if (uri.path.endsWith('/')) {
-      return uri;
-    }
-    return uri.replace(path: '${uri.path}/');
   }
 }

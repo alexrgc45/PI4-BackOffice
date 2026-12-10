@@ -1,19 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../route_names.dart';
+import '../services/auth_api.dart';
+import '../services/cliente_api.dart';
 import '../theme/app_colors.dart';
 import 'cliente_widgets.dart';
 
-/// Ecrã "Novo Pedido" do cliente — SÓ INTERFACE.
-///
-/// O endpoint para criar pedidos ainda não existe na API, por isso o
-/// botão "Submeter pedido" valida o formulário e mostra um resumo,
-/// mas não guarda nada.
-///
+/// Ecrã "Novo Pedido" do cliente, ligado ao catálogo e à criação de pedidos.
 /// Segue o protótipo Figma ("Novo pedido · Dados clínicos"):
 ///   Paciente:  nome *, sexo *, idade *
 ///   Clínico:   médico responsável *
 ///   Trabalho:  tipo *, fluxo (Físico / Digital, por defeito Digital),
-///              materiais necessários * (vários, escritos pelo cliente)
+///              materiais necessários * (do catálogo do laboratório)
 ///   Dentes:    odontograma FDI (11–48) — OPCIONAL, só quando relevante
 ///   Datas:     próxima consulta (opcional)
 ///   Notas:     notas para o laboratório (cor, indicações clínicas…)
@@ -26,45 +24,39 @@ import 'cliente_widgets.dart';
 /// O odontograma é desenhado como se estivéssemos de frente para o paciente:
 /// a direita do paciente aparece à esquerda do ecrã.
 class NovoPedidoPage extends StatefulWidget {
-  const NovoPedidoPage({super.key});
+  const NovoPedidoPage({super.key, this.clienteApi});
+
+  final ClienteApi? clienteApi;
 
   @override
   State<NovoPedidoPage> createState() => _NovoPedidoPageState();
 }
 
 class _NovoPedidoPageState extends State<NovoPedidoPage> {
+  late final ClienteApi _api = widget.clienteApi ?? ClienteApi.instance;
   final _formKey = GlobalKey<FormState>();
 
   final _pacienteController = TextEditingController();
   final _idadeController = TextEditingController();
   final _medicoController = TextEditingController();
-  final _materialController = TextEditingController();
   final _notasController = TextEditingController();
 
-  // Lista provisória. Quando existir um endpoint na API para os tipos de
-  // trabalho, deve passar a vir de lá.
-  static const _tiposTrabalho = [
-    'Coroa',
-    'Ponte',
-    'Prótese acrílica',
-    'Prótese esquelética',
-    'Facetas cerâmicas',
-    'Goteira',
-    'Outro',
-  ];
-  // Opções iguais às do Figma.
   static const _sexos = ['Feminino', 'Masculino', 'Outro / não indicado'];
   static const _fluxos = ['Físico', 'Digital'];
 
   String? _sexo;
   String? _tipoTrabalho;
-  // Como no Figma, o fluxo começa em "Digital" (há sempre um escolhido).
   String _fluxo = 'Digital';
   DateTime? _proximaConsulta;
-
-  /// Materiais necessários. Como no Figma, começa com "Dissilicato de lítio"
-  /// e o cliente pode acrescentar ou remover materiais.
-  final List<String> _materiais = ['Dissilicato de lítio'];
+  CatalogoCliente _catalogo = const CatalogoCliente(
+    tiposTrabalho: [],
+    materiais: [],
+  );
+  final List<String> _materiais = [];
+  int? _materialSelecionadoId;
+  bool _aCarregarCatalogo = true;
+  bool _aSubmeter = false;
+  String? _erroCatalogo;
 
   // Uma chave por campo validado. Servem para, depois do validate(),
   // descobrir qual é o PRIMEIRO campo com erro e fazer scroll até ele.
@@ -103,11 +95,16 @@ class _NovoPedidoPageState extends State<NovoPedidoPage> {
   static const double _tamanhoMinimoDente = 32;
 
   @override
+  void initState() {
+    super.initState();
+    _carregarCatalogo();
+  }
+
+  @override
   void dispose() {
     _pacienteController.dispose();
     _idadeController.dispose();
     _medicoController.dispose();
-    _materialController.dispose();
     _notasController.dispose();
     super.dispose();
   }
@@ -139,15 +136,47 @@ class _NovoPedidoPageState extends State<NovoPedidoPage> {
     setState(_dentes.clear);
   }
 
-  /// Acrescenta o material escrito na caixa (sem repetidos), como o
-  /// botão "Adicionar" do Figma.
+  Future<void> _carregarCatalogo() async {
+    setState(() {
+      _aCarregarCatalogo = true;
+      _erroCatalogo = null;
+    });
+    try {
+      final catalogo = await _api.obterCatalogo();
+      if (!mounted) return;
+      final materialInicial = catalogo.materiais.where(
+        (item) => item.nome.toLowerCase() == 'dissilicato de lítio',
+      );
+      setState(() {
+        _catalogo = catalogo;
+        if (_materiais.isEmpty && materialInicial.isNotEmpty) {
+          _materiais.add(materialInicial.first.nome);
+        }
+        _materialSelecionadoId = catalogo.materiais.isEmpty
+            ? null
+            : catalogo.materiais.first.id;
+      });
+    } on AuthApiException catch (error) {
+      if (mounted) setState(() => _erroCatalogo = error.message);
+    } finally {
+      if (mounted) setState(() => _aCarregarCatalogo = false);
+    }
+  }
+
   void _adicionarMaterial() {
-    final material = _materialController.text.trim();
-    if (material.isEmpty || _materiais.contains(material)) {
+    final disponivel = _catalogo.materiais.where(
+      (item) => item.id == _materialSelecionadoId,
+    );
+    if (disponivel.isEmpty) {
+      _mostrarMensagem('Seleciona um material do catálogo.');
       return;
     }
-    setState(() => _materiais.add(material));
-    _materialController.clear();
+    final material = disponivel.first;
+    if (_materiais.contains(material.nome)) {
+      _mostrarMensagem('Esse material já foi adicionado.');
+      return;
+    }
+    setState(() => _materiais.add(material.nome));
     _revalidarMateriais();
   }
 
@@ -165,7 +194,7 @@ class _NovoPedidoPageState extends State<NovoPedidoPage> {
     }
   }
 
-  /// Os anexos ainda não podem ser enviados: a API não tem endpoint.
+  /// A API de pedidos ainda não aceita anexos.
   void _anexoIndisponivel() {
     _mostrarMensagem(
       'O envio de fotografias e ficheiros STL ainda não está disponível.',
@@ -200,7 +229,7 @@ class _NovoPedidoPageState extends State<NovoPedidoPage> {
     );
   }
 
-  void _submeter() {
+  Future<void> _submeter() async {
     // validate() corre o validator de TODOS os campos do Form
     // e mostra as mensagens de erro por baixo de cada um.
     final formularioValido = _formKey.currentState?.validate() ?? false;
@@ -210,10 +239,18 @@ class _NovoPedidoPageState extends State<NovoPedidoPage> {
       return;
     }
 
+    final tipo = _catalogo.tiposTrabalho.where(
+      (item) => item.nome == _tipoTrabalho,
+    );
+    if (tipo.isEmpty || _materiais.isEmpty) {
+      _mostrarMensagem('O catálogo não tem opções válidas para este pedido.');
+      return;
+    }
+
     final dentesOrdenados = _dentes.toList()..sort();
-    final idade = _idadeController.text.trim();
+    final idade = int.tryParse(_idadeController.text.trim());
     final notas = _notasController.text.trim();
-    showDialog<void>(
+    final confirmado = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: AppColors.portalSurfaceDark,
@@ -229,7 +266,7 @@ class _NovoPedidoPageState extends State<NovoPedidoPage> {
               _linhaResumo('Paciente', _pacienteController.text.trim()),
               _linhaResumo('Sexo', _sexo ?? '—'),
               // Só acrescenta "anos" quando há idade.
-              _linhaResumo('Idade', idade.isEmpty ? '—' : '$idade anos'),
+              _linhaResumo('Idade', idade == null ? '—' : '$idade anos'),
               _linhaResumo('Médico', _medicoController.text.trim()),
               _linhaResumo('Tipo', _tipoTrabalho ?? '—'),
               _linhaResumo('Fluxo', _fluxo),
@@ -242,9 +279,7 @@ class _NovoPedidoPageState extends State<NovoPedidoPage> {
               _linhaResumo('Notas', notas.isEmpty ? '—' : notas),
               const SizedBox(height: 12),
               const Text(
-                'O envio ainda não está disponível: a API do laboratório '
-                'ainda não tem o endpoint para criar pedidos. '
-                'Nada foi guardado.',
+                'O pedido será enviado ao laboratório para avaliação.',
                 style: TextStyle(color: AppColors.portalGold, fontSize: 12),
               ),
             ],
@@ -252,15 +287,61 @@ class _NovoPedidoPageState extends State<NovoPedidoPage> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: () => Navigator.of(context).pop(false),
             child: const Text(
               'Fechar',
               style: TextStyle(color: AppColors.portalGold),
             ),
           ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Enviar pedido'),
+          ),
         ],
       ),
     );
+    if (confirmado != true || !mounted) return;
+
+    setState(() => _aSubmeter = true);
+    try {
+      final selectedMaterialIds = _materiais.map((nome) {
+        return _catalogo.materiais.firstWhere((item) => item.nome == nome).id;
+      }).toList();
+      final observacoes = [
+        if (_medicoController.text.trim().isNotEmpty)
+          'Médico responsável indicado: ${_medicoController.text.trim()}',
+        if (notas.isNotEmpty) notas,
+      ].join('\n');
+      final pedido = await _api.criarPedido(
+        pacienteNome: _pacienteController.text.trim(),
+        pacienteIdade: idade,
+        pacienteSexo: switch (_sexo) {
+          'Feminino' => 'F',
+          'Masculino' => 'M',
+          _ => 'outro',
+        },
+        tipoTrabalhoId: tipo.first.id,
+        natureza: _fluxo,
+        materialIds: selectedMaterialIds,
+        dentes: dentesOrdenados,
+        observacoes: observacoes.isEmpty ? null : observacoes,
+        proximaConsulta: _proximaConsulta,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Pedido #${pedido.encomendaId} enviado para avaliação.',
+          ),
+        ),
+      );
+      Navigator.of(context)
+          .pushReplacementNamed(AppRouteNames.clientPedidosPath);
+    } on AuthApiException catch (error) {
+      _mostrarMensagem(error.message);
+    } finally {
+      if (mounted) setState(() => _aSubmeter = false);
+    }
   }
 
   /// Percorre os campos de cima para baixo e faz scroll até ao primeiro
@@ -361,7 +442,7 @@ class _NovoPedidoPageState extends State<NovoPedidoPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _buildAvisoSemEnvio(),
+                      _buildAvisoCatalogo(),
 
                       // ---------------- Paciente ----------------
                       _tituloSecao('PACIENTE'),
@@ -425,26 +506,33 @@ class _NovoPedidoPageState extends State<NovoPedidoPage> {
                       // ---------------- Trabalho ----------------
                       _tituloSecao('TRABALHO E MATERIAIS'),
                       _rotulo('Tipo de trabalho *'),
-                      DropdownButtonFormField<String>(
-                        key: _kTipo,
-                        initialValue: _tipoTrabalho,
-                        // Ocupa a largura toda e corta textos longos com "…"
-                        // em vez de transbordar em ecrãs estreitos.
-                        isExpanded: true,
-                        dropdownColor: AppColors.portalSurfaceDark,
-                        style: _estiloTexto,
-                        decoration: _decoracao(
-                          'Selecione o tipo',
-                          Icons.category_outlined,
+                      if (_aCarregarCatalogo)
+                        const LinearProgressIndicator(
+                          color: AppColors.portalGold,
+                        )
+                      else
+                        DropdownButtonFormField<String>(
+                          key: _kTipo,
+                          initialValue: _tipoTrabalho,
+                          isExpanded: true,
+                          dropdownColor: AppColors.portalSurfaceDark,
+                          style: _estiloTexto,
+                          decoration: _decoracao(
+                            'Selecione o tipo',
+                            Icons.category_outlined,
+                          ),
+                          items: [
+                            for (final tipo in _catalogo.tiposTrabalho)
+                              DropdownMenuItem(
+                                value: tipo.nome,
+                                child: Text(tipo.nome),
+                              ),
+                          ],
+                          onChanged: (v) => setState(() => _tipoTrabalho = v),
+                          validator: (v) => v == null
+                              ? 'Selecione o tipo de trabalho.'
+                              : null,
                         ),
-                        items: [
-                          for (final tipo in _tiposTrabalho)
-                            DropdownMenuItem(value: tipo, child: Text(tipo)),
-                        ],
-                        onChanged: (v) => setState(() => _tipoTrabalho = v),
-                        validator: (v) =>
-                            v == null ? 'Selecione o tipo de trabalho.' : null,
-                      ),
                       const SizedBox(height: 16),
                       _rotulo('Fluxo'),
                       _CampoOpcoes(
@@ -514,7 +602,7 @@ class _NovoPedidoPageState extends State<NovoPedidoPage> {
 
   static const _estiloTexto = TextStyle(color: AppColors.portalTextPrimary);
 
-  Widget _buildAvisoSemEnvio() {
+  Widget _buildAvisoCatalogo() {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -522,20 +610,34 @@ class _NovoPedidoPageState extends State<NovoPedidoPage> {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.portalBorderSubtle),
       ),
-      child: const Row(
+      child: Row(
         children: [
-          Icon(Icons.info_outline, color: AppColors.portalGold, size: 18),
-          SizedBox(width: 10),
+          Icon(
+            _erroCatalogo == null ? Icons.info_outline : Icons.error_outline,
+            color: _erroCatalogo == null
+                ? AppColors.portalGold
+                : Colors.redAccent,
+            size: 18,
+          ),
+          const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Pré-visualização: o envio de pedidos ainda não está '
-              'disponível na API.',
-              style: TextStyle(
+              _erroCatalogo ??
+                  (_aCarregarCatalogo
+                      ? 'A carregar as opções do laboratório…'
+                      : 'Os materiais e tipos de trabalho são carregados '
+                            'do catálogo do laboratório.'),
+              style: const TextStyle(
                 color: AppColors.portalDescriptionText,
                 fontSize: 12,
               ),
             ),
           ),
+          if (_erroCatalogo != null)
+            TextButton(
+              onPressed: _carregarCatalogo,
+              child: const Text('Tentar novamente'),
+            ),
         ],
       ),
     );
@@ -556,14 +658,10 @@ class _NovoPedidoPageState extends State<NovoPedidoPage> {
           Row(
             children: [
               Expanded(
-                child: TextField(
-                  controller: _materialController,
-                  style: _estiloTexto,
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => _adicionarMaterial(),
+                child: InputDecorator(
                   decoration:
                       _decoracao(
-                        'Escreva o material',
+                        'Selecionar material',
                         Icons.inventory_2_outlined,
                       ).copyWith(
                         enabledBorder: _borda(
@@ -572,6 +670,36 @@ class _NovoPedidoPageState extends State<NovoPedidoPage> {
                               : AppColors.portalBorderLight,
                         ),
                       ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<int>(
+                      value:
+                          _catalogo.materiais.any(
+                            (item) => item.id == _materialSelecionadoId,
+                          )
+                          ? _materialSelecionadoId
+                          : null,
+                      isExpanded: true,
+                      dropdownColor: AppColors.portalSurfaceDark,
+                      hint: Text(
+                        _aCarregarCatalogo
+                            ? 'A carregar…'
+                            : 'Selecionar material',
+                        style: const TextStyle(
+                          color: AppColors.portalTextMuted,
+                        ),
+                      ),
+                      items: [
+                        for (final item in _catalogo.materiais)
+                          DropdownMenuItem(
+                            value: item.id,
+                            child: Text(item.nome),
+                          ),
+                      ],
+                      onChanged: _aCarregarCatalogo || _erroCatalogo != null
+                          ? null
+                          : (id) => setState(() => _materialSelecionadoId = id),
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
@@ -1045,7 +1173,7 @@ class _NovoPedidoPageState extends State<NovoPedidoPage> {
 
   Widget _buildBotaoSubmeter() {
     return InkWell(
-      onTap: _submeter,
+      onTap: _aSubmeter || _aCarregarCatalogo ? null : _submeter,
       borderRadius: BorderRadius.circular(12),
       child: Ink(
         padding: const EdgeInsets.symmetric(vertical: 15),
@@ -1053,19 +1181,33 @@ class _NovoPedidoPageState extends State<NovoPedidoPage> {
           color: AppColors.portalGold,
           borderRadius: BorderRadius.circular(12),
         ),
-        child: const Row(
+        child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text(
-              'Submeter pedido',
-              style: TextStyle(
-                color: AppColors.portalTextOnAccent,
-                fontWeight: FontWeight.w700,
-                fontSize: 14,
+            if (_aSubmeter)
+              const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AppColors.portalTextOnAccent,
+                ),
+              )
+            else ...[
+              const Text(
+                'Submeter pedido',
+                style: TextStyle(
+                  color: AppColors.portalTextOnAccent,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                ),
               ),
-            ),
-            SizedBox(width: 8),
-            Icon(Icons.arrow_forward, color: AppColors.portalTextOnAccent),
+              const SizedBox(width: 8),
+              const Icon(
+                Icons.arrow_forward,
+                color: AppColors.portalTextOnAccent,
+              ),
+            ],
           ],
         ),
       ),

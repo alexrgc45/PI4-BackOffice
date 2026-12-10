@@ -5,70 +5,144 @@
 {% block breadcrumb_label %}Permissões{% endblock %}
 
 {% block admin_content %}
-<section aria-labelledby="page-title">
-    <div class="page-heading">
-        <div>
-            <p class="eyebrow">CONTROLO DE ACESSOS</p>
-            <h1 id="page-title">Permissões</h1>
-            <p class="page-subtitle">Atribua aos colaboradores acesso delegado às áreas do backoffice.</p>
-        </div>
-        <button class="btn btn-gold" id="refresh-permissions" type="button">Atualizar lista</button>
-    </div>
-
-    <section class="panel work-list-panel" aria-labelledby="permission-heading">
-        <div class="panel-heading">
+<section class="access-control-page" aria-labelledby="page-title">
+    <header class="access-control-hero">
+        <div class="access-control-intro">
+            <span class="access-control-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                    <rect x="5" y="10" width="14" height="11" rx="2"></rect>
+                    <path d="M8 10V7a4 4 0 1 1 8 0v3"></path>
+                </svg>
+            </span>
             <div>
-                <p class="eyebrow">PERMISSÕES DISPONÍVEIS</p>
-                <h2 id="permission-heading">Receção de trabalhos</h2>
-            </div>
-            <span class="panel-count" id="permission-count">— colaboradores</span>
-        </div>
-        <div class="panel-footer permission-description">
-            <span>Permite consultar os pedidos que aguardam análise na fila de receção.</span>
-        </div>
-
-        <div class="work-toolbar">
-            <div class="work-filter-group">
-                <label for="permission-search">Pesquisar colaborador</label>
-                <input class="form-control" id="permission-search" type="search"
-                       placeholder="Nome ou e-mail">
-            </div>
-            <div class="work-filter-group">
-                <label for="permission-filter">Acesso à receção</label>
-                <select class="form-select" id="permission-filter">
-                    <option value="">Todos os colaboradores</option>
-                    <option value="granted">Com acesso</option>
-                    <option value="not-granted">Sem acesso</option>
-                </select>
+                <p class="eyebrow">CONTROLO DE ACESSOS</p>
+                <h1 id="page-title">Administração com responsabilidade</h1>
+                <p class="page-subtitle">Centralize as contas com acesso total e delegue apenas as capacidades necessárias a cada colaborador.</p>
             </div>
         </div>
-
-        <p class="dashboard-status work-list-status" id="permission-status"
-           role="status" aria-live="polite">A carregar permissões…</p>
-
-        <div class="table-responsive">
-            <table class="table work-table admin-work-table">
-                <thead>
-                    <tr>
-                        <th scope="col">Colaborador</th>
-                        <th scope="col">E-mail</th>
-                        <th scope="col">Conta</th>
-                        <th scope="col">Acesso à receção</th>
-                        <th scope="col">Ação</th>
-                    </tr>
-                </thead>
-                <tbody id="permission-rows">
-                    <tr><td class="table-placeholder" colspan="5">A carregar permissões…</td></tr>
-                </tbody>
-            </table>
+        <button class="btn btn-gold access-create-admin" id="create-admin-button" type="button">
+            <span aria-hidden="true">+</span> Criar administrador
+        </button>
+        <div class="access-summary" aria-label="Resumo de acessos">
+            <article class="access-summary-card">
+                <span class="access-summary-icon" aria-hidden="true">✦</span>
+                <p><strong id="admin-total">—</strong><small>Administradores</small></p>
+            </article>
+            <article class="access-summary-card">
+                <span class="access-summary-icon" aria-hidden="true">♧</span>
+                <p><strong id="active-collaborator-total">—</strong><small>Colaboradores elegíveis</small></p>
+            </article>
+            <article class="access-summary-card">
+                <span class="access-summary-icon" aria-hidden="true">✓</span>
+                <p><strong id="delegated-permission-total">—</strong><small>Capacidades delegadas</small></p>
+            </article>
         </div>
-        <div class="panel-footer">
-            <span>Contas inativas não podem receber novas permissões.</span>
+    </header>
+
+    <section class="access-section" aria-labelledby="admin-access-heading">
+        <div class="access-section-label">
+            <span>01</span>
+            <div>
+                <h2 id="admin-access-heading">Acesso total</h2>
+                <p>Contas com controlo integral da plataforma</p>
+            </div>
         </div>
+
+        <section class="panel access-admin-panel" aria-labelledby="admin-list-heading">
+            <div class="panel-heading">
+                <div>
+                    <h3 id="admin-list-heading">Administradores registados</h3>
+                    <p class="panel-count" id="permission-admin-count">A carregar administradores…</p>
+                </div>
+                <span class="access-total-badge">ACESSO TOTAL</span>
+            </div>
+            <div class="table-responsive">
+                <table class="table work-table access-admin-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Administrador</th>
+                            <th scope="col">Identificador</th>
+                            <th scope="col">Tipo</th>
+                            <th scope="col">Estado</th>
+                            <th scope="col"><span class="visually-hidden">Nível de acesso</span></th>
+                        </tr>
+                    </thead>
+                    <tbody id="permission-admin-rows">
+                        <tr><td class="table-placeholder" colspan="5">A carregar administradores…</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </section>
+
+    <section class="access-section access-delegation-section" aria-labelledby="delegation-heading">
+        <div class="access-section-label">
+            <span>02</span>
+            <div>
+                <h2 id="delegation-heading">Delegação controlada</h2>
+                <p>Escolhe as áreas e ações autorizadas para cada colaborador</p>
+            </div>
+        </div>
+
+        <section class="panel capability-delegation-panel" aria-labelledby="permission-heading">
+            <header class="capability-panel-heading">
+                <div>
+                    <h3 id="permission-heading">Delegar capacidades administrativas</h3>
+                    <p>Selecione um colaborador e escolha uma ou várias áreas de responsabilidade.</p>
+                </div>
+                <button class="btn btn-outline-gold btn-sm" id="select-all-capabilities"
+                        type="button" disabled>Selecionar todas</button>
+            </header>
+
+            <div class="capability-assignment-controls">
+                <div class="capability-collaborator-select">
+                    <label for="permission-collaborator">Colaborador</label>
+                    <select class="form-select" id="permission-collaborator" disabled>
+                        <option value="">A carregar colaboradores…</option>
+                    </select>
+                </div>
+                <aside class="least-privilege-note">
+                    <span aria-hidden="true">♙</span>
+                    <div>
+                        <strong>Princípio do menor privilégio</strong>
+                        <p>Atribua apenas o acesso indispensável às funções deste colaborador.</p>
+                    </div>
+                </aside>
+            </div>
+
+            <div class="selected-collaborator-card" id="selected-collaborator" hidden>
+                <span class="selected-collaborator-avatar" id="selected-collaborator-avatar"
+                      aria-hidden="true"></span>
+                <span class="selected-collaborator-details">
+                    <strong id="selected-collaborator-name"></strong>
+                    <small id="selected-collaborator-contact"></small>
+                </span>
+                <span class="collaborator-role-badge">COLABORADOR</span>
+            </div>
+
+            <div class="capability-list-heading">
+                <p class="eyebrow">CAPACIDADES DISPONÍVEIS</p>
+                <span>Clique para atribuir ou remover acessos</span>
+            </div>
+            <div class="capability-grid" id="capability-list" aria-describedby="permission-status">
+                <p class="table-placeholder">Selecione um colaborador para carregar as capacidades.</p>
+            </div>
+
+            <footer class="capability-panel-footer">
+                <p class="capability-selection-count" id="capability-selection-count">
+                    <span aria-hidden="true">✓</span> Selecione um colaborador.
+                </p>
+                <button class="btn btn-gold" id="save-permissions" type="button" disabled>
+                    Guardar permissões
+                </button>
+            </footer>
+            <p class="dashboard-status capability-status" id="permission-status"
+               role="status" aria-live="polite">A carregar permissões…</p>
+        </section>
     </section>
 </section>
 {% endblock %}
 
 {% block scripts %}
-<script type="module" src="{% static 'js/admin-permissions.js' %}"></script>
+<script type="module" src="{% static 'js/admin-permissions.js' %}?v=20261210-0003"></script>
 {% endblock %}
